@@ -238,6 +238,7 @@ public class LocalStreamProxy {
                         StringBuilder sb = new StringBuilder();
                         sb.append("HTTP/1.1 ").append(status).append(status == 206 ? " Partial Content\r\n" : " OK\r\n");
                         sb.append("Access-Control-Allow-Origin: *\r\n");
+                        sb.append("Access-Control-Allow-Private-Network: true\r\n");
                         sb.append("Access-Control-Allow-Headers: Range, Content-Type, Origin, Accept\r\n");
                         sb.append("Access-Control-Expose-Headers: Content-Length, Content-Range\r\n");
                         sb.append("Cache-Control: no-cache, no-store\r\n");

@@ -546,3 +546,170 @@ body.ui-simple.tv-active.tv-overlay-open #browseWorkspace {
   }
 }
 
+/* =========================================================
+   TRANSPARÊNCIA DA WEBVIEW PARA EXOPLAYER NATIVO DE HARDWARE (APK)
+   Mantém toda a interface Liquid Glass flutuando sobre o vídeo nativo
+   ========================================================= */
+html.native-exo-active,
+body.native-exo-active {
+  background: transparent !important;
+}
+
+body.native-exo-active .ambient-bg {
+  opacity: 0 !important;
+  background: transparent !important;
+}
+
+body.native-exo-active.tv-active #playerSection {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 50;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+body.native-exo-active.tv-active #playerSection .player-container {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+body.native-exo-active.tv-active #playerSection .player-info {
+  display: none !important;
+}
+
+body.native-exo-active.tv-active #playerSection .video-wrapper {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  background: transparent !important;
+}
+
+body.native-exo-active #videoPlayer {
+  opacity: 0 !important;
+  background: transparent !important;
+}
+
+body.native-exo-active.tv-active .tv-top-hud {
+  display: flex;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  padding: 12px 12px 24px;
+  flex-direction: column;
+  gap: 10px;
+  background: linear-gradient(180deg, rgba(4, 7, 16, 0.88) 0%, rgba(4, 7, 16, 0.45) 68%, rgba(4, 7, 16, 0) 100%);
+  align-items: flex-start;
+  justify-content: space-between;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+
+body.native-exo-active.tv-active .video-wrapper.controls-idle .tv-top-hud {
+  opacity: 0;
+  transform: translateY(-12px);
+  pointer-events: none;
+}
+
+body.native-exo-active.tv-active .tv-error-toast:not(.hidden) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 18;
+  width: min(440px, calc(100% - 32px));
+  padding: 22px;
+  border-radius: 22px;
+  background: rgba(12, 18, 34, 0.92);
+  border: 1px solid rgba(244, 63, 94, 0.45);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+}
+
+body.native-exo-active.tv-active:not(.tv-overlay-open) .sidebar,
+body.native-exo-active.tv-active:not(.tv-overlay-open) .mobile-bottom-nav {
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.native-exo-active.tv-active:not(.tv-overlay-open) #browseWorkspace {
+  display: none !important;
+}
+
+body.native-exo-active.tv-active.tv-overlay-open .tv-overlay-backdrop {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(4, 7, 16, 0.62);
+}
+
+body.native-exo-active.tv-active.tv-overlay-open .tv-overlay-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  height: 52px;
+  padding: 0 12px;
+  border-radius: 20px;
+  z-index: 105;
+  background: rgba(12, 18, 34, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+body.native-exo-active.tv-active.tv-overlay-open #browseWorkspace {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  position: fixed;
+  top: 68px;
+  bottom: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 100;
+  overflow-y: auto;
+  padding: 10px;
+  border-radius: 20px;
+  background: rgba(10, 15, 29, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+body.native-exo-active.tv-active.tv-overlay-open .sidebar {
+  position: fixed;
+  top: 8px;
+  bottom: 8px;
+  left: 8px;
+  z-index: 135;
+  width: min(320px, calc(100vw - 24px));
+  min-width: 0;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+body.native-exo-active.tv-active.tv-overlay-open .mobile-bottom-nav {
+  display: none !important;
+}
+
+

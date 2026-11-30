@@ -37,6 +37,19 @@ export const platformBridge = {
     return this.isMobileNative() && !this.getApiBaseUrl();
   },
 
+  hasNativeExoPlayer() {
+    try {
+      return Boolean(
+        this.isMobileNative() &&
+          typeof window !== 'undefined' &&
+          window.MahatNative &&
+          typeof window.MahatNative.playStream === 'function'
+      );
+    } catch {
+      return false;
+    }
+  },
+
   getLocalStreamProxyBaseUrl() {
     if (typeof window === 'undefined' || !this.isMobileNative()) return '';
     try {

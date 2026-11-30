@@ -52,7 +52,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     onScannerUpdate: (st) => scanner.updateScannerUI(st),
     onChannelStarted: (item) => {
       tvMode.updateTvHudForChannel(item);
-      if (state.uiMode === 'simple') {
+      if (state.uiMode === 'simple' || platformBridge.hasNativeExoPlayer()) {
         tvMode.enterTvImmersiveMode();
       } else if (window.innerWidth <= 960) {
         els.playerSection.scrollIntoView({ behavior: 'smooth', block: 'start' });

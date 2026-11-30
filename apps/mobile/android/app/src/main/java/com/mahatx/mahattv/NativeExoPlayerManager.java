@@ -1,0 +1,446 @@
+package com.mahatx.mahattv;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.TextureView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.WebView;
+import android.widget.FrameLayout;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.OptIn;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.VideoSize;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.HttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.hls.HlsMediaSource;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.extractor.DefaultExtractorsFactory;
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
+import androidx.media3.ui.AspectRatioFrameLayout;
+
+import org.json.JSONObject;
+
+/**
+ * Player nativo de hardware usando Google Media3 ExoPlayer.
+ * Renderiza em um TextureView posicionado atrás da Capacitor WebView (que fica transparente
+ * durante a reprodução), permitindo que toda a interface Liquid Glass (TV HUD, Zapping,
+ * Overlay de Canais, Guia EPG e Configurações) flutue suavemente sobre o vídeo nativo.
+ *
+ * Benefícios sobre WebView MSE (hls.js/mpegts.js):
+ * - Suporte nativo em hardware para H.264, H.265/HEVC, MPEG-2, AAC, MP2, AC-3, E-AC-3
+ * - Sem CORS, sem WebView Blob Worker e com User-Agent VLC + redirects HTTP<->HTTPS
+ * - Início rápido (~1-2s) com fallback automático instantâneo HLS (.m3u8) <-> TS contínuo
+ */
+@OptIn(markerClass = UnstableApi.class)
+public class NativeExoPlayerManager {
+    private static final String TAG = "MahatTVExo";
+    private static final String VLC_UA = "VLC/3.0.20 LibVLC/3.0.20";
+    private static final int DEFAULT_BG_COLOR = Color.parseColor("#060913");
+
+    private final Activity activity;
+    private final WebView webView;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private FrameLayout videoRoot;
+    private AspectRatioFrameLayout aspectFrame;
+    private TextureView textureView;
+    private ExoPlayer exoPlayer;
+
+    private String currentOriginalUrl = "";
+    private String currentHlsUrl = "";
+    private boolean active = false;
+    private boolean usingHls = false;
+    private boolean triedTsFallback = false;
+    private boolean hasRenderedFrame = false;
+    private int reconnectAttempts = 0;
+    private float currentVolume = 1.0f;
+
+    private final Runnable startupWatchdog = new Runnable() {
+        @Override
+        public void run() {
+            if (!active || hasRenderedFrame) return;
+            if (usingHls && !triedTsFallback && !currentOriginalUrl.isEmpty() && !isM3u8Url(currentOriginalUrl)) {
+                Log.i(TAG, "Watchdog HLS expirou, alternando para TS contínuo: " + currentOriginalUrl);
+                triedTsFallback = true;
+                usingHls = false;
+                emitEvent("buffering", "Alternando para stream TS direto...");
+                startMediaSource(currentOriginalUrl, false);
+                scheduleWatchdog(12000);
+            } else {
+                emitEvent("error", "Tempo esgotado ao conectar ao canal. O servidor pode estar lento ou fora do ar.");
+            }
+        }
+    };
+
+    public NativeExoPlayerManager(Activity activity, WebView webView) {
+        this.activity = activity;
+        this.webView = webView;
+        setupViews();
+    }
+
+    private void setupViews() {
+        videoRoot = new FrameLayout(activity);
+        videoRoot.setBackgroundColor(Color.BLACK);
+        videoRoot.setVisibility(View.GONE);
+
+        aspectFrame = new AspectRatioFrameLayout(activity);
+        aspectFrame.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        FrameLayout.LayoutParams aspectParams = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            Gravity.CENTER
+        );
+
+        textureView = new TextureView(activity);
+        aspectFrame.addView(
+            textureView,
+            new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        );
+        videoRoot.addView(aspectFrame, aspectParams);
+
+        ViewGroup contentRoot = activity.findViewById(android.R.id.content);
+        if (contentRoot != null) {
+            contentRoot.addView(
+                videoRoot,
+                0,
+                new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            );
+        }
+    }
+
+    private void ensurePlayer() {
+        if (exoPlayer != null) return;
+
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                12000, // minBufferMs
+                30000, // maxBufferMs
+                1000,  // bufferForPlaybackMs (início rápido ~1s)
+                2500   // bufferForPlaybackAfterRebufferMs
+            )
+            .build();
+
+        exoPlayer = new ExoPlayer.Builder(activity)
+            .setLoadControl(loadControl)
+            .build();
+
+        exoPlayer.setVideoTextureView(textureView);
+        exoPlayer.setVolume(currentVolume);
+        exoPlayer.setPlayWhenReady(true);
+
+        exoPlayer.addListener(new Player.Listener() {
+            @Override
+            public void onVideoSizeChanged(@NonNull VideoSize videoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0 && aspectFrame != null) {
+                    float ratio = (videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height;
+                    aspectFrame.setAspectRatio(ratio);
+                }
+            }
+
+            @Override
+            public void onRenderedFirstFrame() {
+                hasRenderedFrame = true;
+                reconnectAttempts = 0;
+                cancelWatchdog();
+                emitEvent("playing", usingHls ? "EXOPLAYER HLS" : "EXOPLAYER TS");
+            }
+
+            @Override
+            public void onPlaybackStateChanged(int playbackState) {
+                if (!active) return;
+                if (playbackState == Player.STATE_BUFFERING) {
+                    emitEvent("buffering", hasRenderedFrame ? "Carregando buffer..." : "Conectando ao canal...");
+                } else if (playbackState == Player.STATE_READY) {
+                    hasRenderedFrame = true;
+                    reconnectAttempts = 0;
+                    cancelWatchdog();
+                    if (exoPlayer != null && exoPlayer.getPlayWhenReady()) {
+                        emitEvent("playing", usingHls ? "EXOPLAYER HLS" : "EXOPLAYER TS");
+                    } else {
+                        emitEvent("paused", "");
+                    }
+                } else if (playbackState == Player.STATE_ENDED) {
+                    // Em canais ao vivo .ts, servidor pode encerrar a conexão após alguns segundos: reconecta suavemente
+                    if (reconnectAttempts < 4 && !currentOriginalUrl.isEmpty()) {
+                        reconnectAttempts++;
+                        emitEvent("buffering", "Reconectando transmissão (" + reconnectAttempts + "/4)...");
+                        mainHandler.postDelayed(() -> {
+                            if (active) {
+                                startMediaSource(usingHls ? currentHlsUrl : currentOriginalUrl, usingHls);
+                            }
+                        }, 500);
+                    } else {
+                        emitEvent("error", "Transmissão encerrada pelo servidor de origem.");
+                    }
+                }
+            }
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                if (!active || !hasRenderedFrame) return;
+                if (isPlaying) {
+                    emitEvent("playing", usingHls ? "EXOPLAYER HLS" : "EXOPLAYER TS");
+                } else if (exoPlayer != null && exoPlayer.getPlaybackState() == Player.STATE_READY) {
+                    emitEvent("paused", "");
+                }
+            }
+
+            @Override
+            public void onPlayerError(@NonNull PlaybackException error) {
+                if (!active) return;
+                cancelWatchdog();
+                Log.w(TAG, "Erro ExoPlayer (" + error.getErrorCodeName() + "): " + error.getMessage());
+
+                int httpCode = extractHttpStatusCode(error);
+
+                // Se falhou no HLS (.m3u8), alterna IMEDIATAMENTE para o stream .ts original!
+                if (usingHls && !triedTsFallback && !currentOriginalUrl.isEmpty() && !isM3u8Url(currentOriginalUrl)) {
+                    triedTsFallback = true;
+                    usingHls = false;
+                    emitEvent("buffering", "HLS indisponível" + (httpCode > 0 ? " (HTTP " + httpCode + ")" : "") + ", abrindo TS direto...");
+                    startMediaSource(currentOriginalUrl, false);
+                    scheduleWatchdog(12000);
+                    return;
+                }
+
+                // Se falhou no TS direto mas havia candidato HLS ainda não tentado, tenta HLS
+                if (!usingHls && !currentHlsUrl.isEmpty() && !currentHlsUrl.equals(currentOriginalUrl) && !triedTsFallback) {
+                    triedTsFallback = true;
+                    usingHls = true;
+                    emitEvent("buffering", "Alternando para HLS...");
+                    startMediaSource(currentHlsUrl, true);
+                    scheduleWatchdog(12000);
+                    return;
+                }
+
+                // Erro HTTP definitivo (403/404/410/502/503) — não fica em loop
+                if (httpCode >= 400 && httpCode < 600) {
+                    emitEvent("error", "Servidor do canal recusou a conexão (HTTP " + httpCode + "). Tente o próximo canal.");
+                    return;
+                }
+
+                // Erro transitório de rede: tenta 1 reconexão rápida
+                if (reconnectAttempts < 1 && !currentOriginalUrl.isEmpty()) {
+                    reconnectAttempts++;
+                    emitEvent("buffering", "Reconectando canal...");
+                    mainHandler.postDelayed(() -> {
+                        if (active) {
+                            startMediaSource(usingHls ? currentHlsUrl : currentOriginalUrl, usingHls);
+                            scheduleWatchdog(10000);
+                        }
+                    }, 700);
+                } else {
+                    emitEvent("error", "Não foi possível abrir este canal (" + error.getErrorCodeName() + ").");
+                }
+            }
+        });
+    }
+
+    private static int extractHttpStatusCode(PlaybackException error) {
+        Throwable cause = error.getCause();
+        while (cause != null) {
+            if (cause instanceof HttpDataSource.InvalidResponseCodeException) {
+                return ((HttpDataSource.InvalidResponseCodeException) cause).responseCode;
+            }
+            cause = cause.getCause();
+        }
+        return 0;
+    }
+
+    private static boolean isM3u8Url(String url) {
+        if (url == null) return false;
+        String clean = url.toLowerCase();
+        int q = clean.indexOf('?');
+        if (q >= 0) clean = clean.substring(0, q);
+        return clean.endsWith(".m3u8");
+    }
+
+    private DefaultHttpDataSource.Factory buildHttpFactory() {
+        return new DefaultHttpDataSource.Factory()
+            .setUserAgent(VLC_UA)
+            .setAllowCrossProtocolRedirects(true)
+            .setKeepPostFor302Redirects(true)
+            .setConnectTimeoutMs(9000)
+            .setReadTimeoutMs(14000);
+    }
+
+    private void startMediaSource(String url, boolean asHls) {
+        if (exoPlayer == null || url == null || url.isEmpty()) return;
+
+        DefaultHttpDataSource.Factory httpFactory = buildHttpFactory();
+        MediaItem mediaItem = MediaItem.fromUri(Uri.parse(url));
+        MediaSource source;
+
+        if (asHls || isM3u8Url(url)) {
+            source = new HlsMediaSource.Factory(httpFactory)
+                .setAllowChunklessPreparation(true)
+                .createMediaSource(mediaItem);
+            emitEvent("mode", "AO VIVO • EXOPLAYER HLS");
+        } else {
+            DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory()
+                .setTsExtractorFlags(
+                    DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES |
+                    DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+                );
+            source = new ProgressiveMediaSource.Factory(httpFactory, extractorsFactory)
+                .createMediaSource(mediaItem);
+            emitEvent("mode", "AO VIVO • EXOPLAYER TS");
+        }
+
+        exoPlayer.stop();
+        exoPlayer.setMediaSource(source);
+        exoPlayer.prepare();
+        exoPlayer.setPlayWhenReady(true);
+    }
+
+    private void scheduleWatchdog(long delayMs) {
+        cancelWatchdog();
+        mainHandler.postDelayed(startupWatchdog, delayMs);
+    }
+
+    private void cancelWatchdog() {
+        mainHandler.removeCallbacks(startupWatchdog);
+    }
+
+    private void setWebViewTransparent(boolean transparent) {
+        if (webView == null) return;
+        int color = transparent ? Color.TRANSPARENT : DEFAULT_BG_COLOR;
+        webView.setBackgroundColor(color);
+        if (webView.getParent() instanceof View) {
+            ((View) webView.getParent()).setBackgroundColor(color);
+        }
+        if (transparent) {
+            activity.getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+            activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            activity.getWindow().setBackgroundDrawable(new ColorDrawable(DEFAULT_BG_COLOR));
+            activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    public void play(String originalUrl, String hlsCandidateUrl, boolean preferHls) {
+        mainHandler.post(() -> {
+            ensurePlayer();
+            cancelWatchdog();
+
+            currentOriginalUrl = originalUrl != null ? originalUrl.trim() : "";
+            currentHlsUrl = hlsCandidateUrl != null ? hlsCandidateUrl.trim() : "";
+            active = true;
+            hasRenderedFrame = false;
+            reconnectAttempts = 0;
+
+            boolean startWithHls = isM3u8Url(currentOriginalUrl) || (preferHls && !currentHlsUrl.isEmpty());
+            usingHls = startWithHls;
+            triedTsFallback = !startWithHls;
+
+            videoRoot.setVisibility(View.VISIBLE);
+            setWebViewTransparent(true);
+
+            String firstUrl = startWithHls && !currentHlsUrl.isEmpty() ? currentHlsUrl : currentOriginalUrl;
+            emitEvent("buffering", "Conectando ao canal...");
+            startMediaSource(firstUrl, startWithHls);
+            scheduleWatchdog(startWithHls ? 9000 : 12000);
+        });
+    }
+
+    public void stop() {
+        mainHandler.post(() -> {
+            active = false;
+            hasRenderedFrame = false;
+            cancelWatchdog();
+            if (exoPlayer != null) {
+                exoPlayer.stop();
+                exoPlayer.clearMediaItems();
+            }
+            if (videoRoot != null) {
+                videoRoot.setVisibility(View.GONE);
+            }
+            setWebViewTransparent(false);
+        });
+    }
+
+    public void setPaused(boolean paused) {
+        mainHandler.post(() -> {
+            if (exoPlayer == null || !active) return;
+            exoPlayer.setPlayWhenReady(!paused);
+            if (!paused) {
+                activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                emitEvent("playing", usingHls ? "EXOPLAYER HLS" : "EXOPLAYER TS");
+            } else {
+                activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                emitEvent("paused", "");
+            }
+        });
+    }
+
+    public void setVolume(float vol) {
+        mainHandler.post(() -> {
+            currentVolume = Math.max(0f, Math.min(1f, vol));
+            if (exoPlayer != null) {
+                exoPlayer.setVolume(currentVolume);
+            }
+        });
+    }
+
+    public void seekToLive() {
+        mainHandler.post(() -> {
+            if (exoPlayer == null || !active) return;
+            try {
+                exoPlayer.seekToDefaultPosition();
+                exoPlayer.setPlayWhenReady(true);
+            } catch (Exception ignored) {}
+        });
+    }
+
+    public void onActivityPause() {
+        mainHandler.post(() -> {
+            if (exoPlayer != null && active) {
+                exoPlayer.setPlayWhenReady(false);
+            }
+        });
+    }
+
+    public void release() {
+        mainHandler.post(() -> {
+            active = false;
+            cancelWatchdog();
+            if (exoPlayer != null) {
+                exoPlayer.release();
+                exoPlayer = null;
+            }
+        });
+    }
+
+    private void emitEvent(String type, String detail) {
+        if (webView == null) return;
+        mainHandler.post(() -> {
+            try {
+                String js = "window.__onNativePlayerEvent && window.__onNativePlayerEvent("
+                    + JSONObject.quote(type) + ","
+                    + JSONObject.quote(detail != null ? detail : "") + ");";
+                webView.evaluateJavascript(js, null);
+            } catch (Exception ignored) {}
+        });
+    }
+}

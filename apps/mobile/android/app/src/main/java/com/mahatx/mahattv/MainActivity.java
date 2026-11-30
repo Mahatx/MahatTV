@@ -10,6 +10,7 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private LocalStreamProxy localStreamProxy;
+    private NativeExoPlayerManager nativePlayer;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -18,7 +19,6 @@ public class MainActivity extends BridgeActivity {
 
         super.onCreate(savedInstanceState);
 
-        // Aceleração de hardware e mantém tela ativa ao assistir vídeos
         getWindow().setFlags(
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
@@ -32,18 +32,71 @@ public class MainActivity extends BridgeActivity {
             settings.setDatabaseEnabled(true);
             settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
-            // Expõe a porta do proxy HTTP local de streams para o JS de forma síncrona
+            nativePlayer = new NativeExoPlayerManager(this, webView);
+
+            // Ponte síncrona nativa para Proxy Local (EPG/Streams) e Player ExoPlayer de Hardware
             webView.addJavascriptInterface(new Object() {
                 @JavascriptInterface
                 public int getProxyPort() {
                     return localStreamProxy != null ? localStreamProxy.getPort() : 0;
+                }
+
+                @JavascriptInterface
+                public boolean hasNativePlayer() {
+                    return nativePlayer != null;
+                }
+
+                @JavascriptInterface
+                public void playStream(String url, String hlsUrl, boolean preferHls) {
+                    if (nativePlayer != null) {
+                        nativePlayer.play(url, hlsUrl, preferHls);
+                    }
+                }
+
+                @JavascriptInterface
+                public void stopStream() {
+                    if (nativePlayer != null) {
+                        nativePlayer.stop();
+                    }
+                }
+
+                @JavascriptInterface
+                public void setPaused(boolean paused) {
+                    if (nativePlayer != null) {
+                        nativePlayer.setPaused(paused);
+                    }
+                }
+
+                @JavascriptInterface
+                public void setVolume(float vol) {
+                    if (nativePlayer != null) {
+                        nativePlayer.setVolume(vol);
+                    }
+                }
+
+                @JavascriptInterface
+                public void seekToLive() {
+                    if (nativePlayer != null) {
+                        nativePlayer.seekToLive();
+                    }
                 }
             }, "MahatNative");
         }
     }
 
     @Override
+    public void onPause() {
+        if (nativePlayer != null) {
+            nativePlayer.onActivityPause();
+        }
+        super.onPause();
+    }
+
+    @Override
     public void onDestroy() {
+        if (nativePlayer != null) {
+            nativePlayer.release();
+        }
         if (localStreamProxy != null) {
             localStreamProxy.stop();
         }

@@ -18,6 +18,10 @@ export function createPlayerController({
   let startupTimeoutTimer = null;
   let liveEdgeWatchdogTimer = null;
   let controlsIdleTimer = null;
+  let nativeExoActive = false;
+  let nativeExoPaused = false;
+  let nativeExoMuted = false;
+  let nativeExoVolume = 1.0;
 
   function updateLiveBadgeUI(isAtLiveEdge, customText) {
     if (!els.ctrlLiveEdgeBtn || !els.ctrlLiveText) return;
@@ -35,9 +39,11 @@ export function createPlayerController({
   function wakeControls(timeoutMs = 2600) {
     els.videoWrapper.classList.remove('controls-idle');
     clearTimeout(controlsIdleTimer);
-    if (!els.videoPlayer.paused) {
+    const isPaused = nativeExoActive ? nativeExoPaused : els.videoPlayer.paused;
+    if (!isPaused) {
       controlsIdleTimer = setTimeout(() => {
-        if (!els.videoPlayer.paused && !document.body.classList.contains('tv-overlay-open')) {
+        const stillPaused = nativeExoActive ? nativeExoPaused : els.videoPlayer.paused;
+        if (!stillPaused && !document.body.classList.contains('tv-overlay-open')) {
           els.videoWrapper.classList.add('controls-idle');
         }
       }, timeoutMs);
@@ -49,6 +55,11 @@ export function createPlayerController({
     if (!video || !state.currentStream) return;
 
     try {
+      if (nativeExoActive) {
+        if (forceSnap) window.MahatNative?.seekToLive?.();
+        updateLiveBadgeUI(true, 'AO VIVO');
+        return;
+      }
       if (hlsPlayer) {
         if (forceSnap && typeof hlsPlayer.liveSyncPosition === 'number' && hlsPlayer.liveSyncPosition > 0) {
           if (hlsPlayer.liveSyncPosition - video.currentTime > 6) {
@@ -103,6 +114,18 @@ export function createPlayerController({
     if (liveEdgeWatchdogTimer) {
       clearInterval(liveEdgeWatchdogTimer);
       liveEdgeWatchdogTimer = null;
+    }
+    if (nativeExoActive) {
+      nativeExoActive = false;
+      nativeExoPaused = false;
+      window.__onNativePlayerEvent = null;
+      document.body.classList.remove('native-exo-active');
+      document.documentElement.classList.remove('native-exo-active');
+      try {
+        window.MahatNative?.stopStream?.();
+      } catch {
+        // Ignorar
+      }
     }
     if (hlsPlayer) {
       hlsPlayer.destroy();
@@ -201,9 +224,63 @@ export function createPlayerController({
 
     els.videoPlayer.onplaying = hideOverlayAndMarkOnline;
     els.videoPlayer.oncanplay = hideOverlayAndMarkOnline;
-    startLiveEdgeWatchdog();
 
     const convertedHlsUrl = item.type === 'ts' && useSmartAntiFreeze ? tryConvertXtreamToHls(item.url) : null;
+
+    // =========================================================================
+    // MOTOR NATIVO ANDROID (Google Media3 ExoPlayer em Hardware)
+    // Reproduz .ts contínuo, HLS .m3u8, MP4, H.264, H.265/HEVC, AAC, MP2 e AC-3
+    // diretamente em hardware sem CORS, sem MSE e com início rápido (~1-2s).
+    // =========================================================================
+    if (platformBridge.hasNativeExoPlayer()) {
+      nativeExoActive = true;
+      nativeExoPaused = false;
+      document.body.classList.add('native-exo-active');
+      document.documentElement.classList.add('native-exo-active');
+      els.iconPlay.classList.add('hidden');
+      els.iconPause.classList.remove('hidden');
+
+      window.__onNativePlayerEvent = (type, detail) => {
+        if (!state.currentStream || state.currentStream.url !== item.url) return;
+        if (type === 'mode' && detail) {
+          els.nowPlayingBadge.textContent = detail;
+          return;
+        }
+        if (type === 'buffering') {
+          els.playerStatusText.textContent = detail || `Conectando ${item.name}...`;
+          els.playerOverlay.classList.remove('hidden');
+          return;
+        }
+        if (type === 'playing') {
+          nativeExoPaused = false;
+          els.iconPlay.classList.add('hidden');
+          els.iconPause.classList.remove('hidden');
+          hideOverlayAndMarkOnline();
+          wakeControls(3000);
+          return;
+        }
+        if (type === 'paused') {
+          nativeExoPaused = true;
+          els.iconPlay.classList.remove('hidden');
+          els.iconPause.classList.add('hidden');
+          updateLiveBadgeUI(false, 'PAUSADO • VOLTAR AO VIVO');
+          els.videoWrapper.classList.remove('controls-idle');
+          return;
+        }
+        if (type === 'error') {
+          showError(detail || 'Não foi possível reproduzir este canal no momento.');
+        }
+      };
+
+      const preferHls = item.type === 'm3u8' || Boolean(convertedHlsUrl);
+      const hlsTarget = item.type === 'm3u8' ? item.url : convertedHlsUrl || '';
+      els.nowPlayingBadge.textContent = preferHls ? 'AO VIVO • EXOPLAYER HLS' : 'AO VIVO • EXOPLAYER TS';
+      window.MahatNative.setVolume(nativeExoMuted ? 0 : nativeExoVolume);
+      window.MahatNative.playStream(item.url, hlsTarget, preferHls);
+      return;
+    }
+
+    startLiveEdgeWatchdog();
 
     // Caminho Nativo HTML5/Hardware (Android MediaPlayer/ExoPlayer — decodifica H.265/HEVC e MP2/AC-3)
     if (forceNativeVideo) {
@@ -424,6 +501,11 @@ export function createPlayerController({
     const video = els.videoPlayer;
 
     const togglePlay = () => {
+      if (nativeExoActive) {
+        nativeExoPaused = !nativeExoPaused;
+        window.MahatNative?.setPaused?.(nativeExoPaused);
+        return;
+      }
       if (video.paused) {
         jumpToLiveEdge(true);
         video.play().catch(() => {});
@@ -433,10 +515,11 @@ export function createPlayerController({
     };
 
     const syncVolumeUI = () => {
-      const isMuted = video.muted || video.volume === 0;
+      const isMuted = nativeExoActive ? nativeExoMuted || nativeExoVolume === 0 : video.muted || video.volume === 0;
+      const vol = nativeExoActive ? nativeExoVolume : video.volume;
       els.iconVolOn.classList.toggle('hidden', isMuted);
       els.iconVolOff.classList.toggle('hidden', !isMuted);
-      els.ctrlVolumeSlider.value = isMuted ? 0 : video.volume;
+      els.ctrlVolumeSlider.value = isMuted ? 0 : vol;
     };
 
     const toggleFullscreen = () => {
@@ -480,6 +563,14 @@ export function createPlayerController({
       togglePlay();
     });
     video.addEventListener('click', () => {
+      if (nativeExoActive) {
+        if (els.videoWrapper.classList.contains('controls-idle')) {
+          wakeControls(4000);
+        } else {
+          els.videoWrapper.classList.add('controls-idle');
+        }
+        return;
+      }
       wakeControls();
       togglePlay();
     });
@@ -499,16 +590,36 @@ export function createPlayerController({
 
     els.ctrlMuteBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (nativeExoActive) {
+        nativeExoMuted = !nativeExoMuted;
+        window.MahatNative?.setVolume?.(nativeExoMuted ? 0 : nativeExoVolume);
+        syncVolumeUI();
+        return;
+      }
       video.muted = !video.muted;
       syncVolumeUI();
     });
     els.ctrlVolumeSlider.addEventListener('input', (e) => {
-      video.volume = parseFloat(e.target.value);
+      const val = parseFloat(e.target.value);
+      if (nativeExoActive) {
+        nativeExoVolume = val;
+        nativeExoMuted = val === 0;
+        window.MahatNative?.setVolume?.(val);
+        syncVolumeUI();
+        return;
+      }
+      video.volume = val;
       video.muted = video.volume === 0;
       syncVolumeUI();
     });
     els.ctrlLiveEdgeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (nativeExoActive) {
+        nativeExoPaused = false;
+        window.MahatNative?.seekToLive?.();
+        updateLiveBadgeUI(true, 'AO VIVO');
+        return;
+      }
       jumpToLiveEdge(true);
       if (video.paused) video.play().catch(() => {});
     });
