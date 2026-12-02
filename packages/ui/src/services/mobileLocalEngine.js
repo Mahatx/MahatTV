@@ -16,8 +16,8 @@ const GITHUB_BRANCH = 'master';
 const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}.git`;
 const REMOTE_BASE = `https://raw.githubusercontent.com/${GITHUB_OWNER}/${GITHUB_REPO}/${GITHUB_BRANCH}`;
 
-const BR_LIVE_LISTS = ['CanaisBR03.m3u8', 'Canais.m3u8', 'CanaisBR02.m3u8', 'CanaisBR04.m3u8'];
-const ALL_LIVE_LISTS = ['CanaisBR03.m3u8', 'Canais.m3u8', 'CanaisBR02.m3u8', 'CanaisBR04.m3u8', 'CanaisIPTV.m3u8'];
+const BR_LIVE_LISTS = ['CanaisBR03.m3u8', 'Canais.m3u8', 'CanaisBR02.m3u8', 'CanaisBR04.m3u8', 'CanaisBR01.m3u8'];
+const ALL_LIVE_LISTS = ['CanaisBR03.m3u8', 'Canais.m3u8', 'CanaisBR02.m3u8', 'CanaisBR04.m3u8', 'CanaisBR01.m3u8', 'CanaisIPTV.m3u8'];
 
 // Lista de fallback caso a API do GitHub atinja rate-limit temporário
 const FALLBACK_REPO_FILES = [
@@ -31,6 +31,7 @@ const FALLBACK_REPO_FILES = [
 ];
 
 const VERIFIED_STORAGE_KEY = 'mahattv_mobile_verified_v1';
+const VERIFIED_SEED_SIG_KEY = 'mahattv_mobile_seed_sig_v1';
 const MAX_PARSED_CACHE = 4;
 
 const cache = new Map(); // LRU de listas já parseadas em memória
@@ -71,15 +72,44 @@ function ensureSeedLoaded() {
       const res = await fetch('./seed/verified-online.json');
       if (res.ok) {
         const arr = await res.json();
-        if (Array.isArray(arr)) {
-          let added = 0;
-          for (const entry of arr) {
-            if (entry && entry.url && entry.item && !verifiedMap.has(entry.url)) {
-              verifiedMap.set(entry.url, entry);
-              added++;
+        if (Array.isArray(arr) && arr.length > 0) {
+          let maxSeedTs = 0;
+          for (const e of arr) {
+            if (e && typeof e.checkedAt === 'number' && e.checkedAt > maxSeedTs) {
+              maxSeedTs = e.checkedAt;
             }
           }
-          if (added > 0) saveVerifiedToStorage(false);
+          const nextSig = `${arr.length}:${maxSeedTs}`;
+          const prevSig = localStorage.getItem(VERIFIED_SEED_SIG_KEY) || '';
+
+          if (prevSig !== nextSig) {
+            // Novo APK com lista verificada atualizada: remove entradas antigas/mortas e preserva apenas scans mais recentes do usuário
+            for (const [url, existing] of Array.from(verifiedMap.entries())) {
+              if (!existing || (existing.checkedAt || 0) < maxSeedTs) {
+                verifiedMap.delete(url);
+              }
+            }
+            for (const entry of arr) {
+              if (entry && entry.url && entry.item) {
+                verifiedMap.set(entry.url, entry);
+              }
+            }
+            try {
+              localStorage.setItem(VERIFIED_SEED_SIG_KEY, nextSig);
+            } catch {
+              // Ignorar
+            }
+            saveVerifiedToStorage(false);
+          } else {
+            let added = 0;
+            for (const entry of arr) {
+              if (entry && entry.url && entry.item && !verifiedMap.has(entry.url)) {
+                verifiedMap.set(entry.url, entry);
+                added++;
+              }
+            }
+            if (added > 0) saveVerifiedToStorage(false);
+          }
         }
       }
     } catch {
@@ -358,12 +388,13 @@ async function pullGithubUpdatesMobile(options = {}) {
     try {
       for (const fileInfo of toDownload) {
         githubSyncState.updateProgress.currentFile = fileInfo.name;
+        const dlTimeout = (fileInfo.remoteSize || 0) > 15_000_000 ? 180000 : 60000;
         const { text, byteLength } = await downloadTextWithProgress(
           fileInfo.downloadUrl,
           (chunkBytes) => {
             githubSyncState.updateProgress.bytesDownloaded += chunkBytes;
           },
-          60000
+          dlTimeout
         );
 
         await mobilePlaylistStore.savePlaylist({

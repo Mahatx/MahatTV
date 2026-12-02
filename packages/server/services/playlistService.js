@@ -53,7 +53,7 @@ function createPlaylistService(paths, storageService) {
     }
 
     if (fileName === '__LIVE_BR__') {
-      const brFiles = ['CanaisBR03.m3u8', 'Canais.m3u8', 'CanaisBR02.m3u8', 'CanaisBR04.m3u8'];
+      const brFiles = ['CanaisBR03.m3u8', 'Canais.m3u8', 'CanaisBR02.m3u8', 'CanaisBR04.m3u8', 'CanaisBR01.m3u8'];
       const items = [];
       const categories = new Map();
       const seenUrls = new Set();
@@ -77,6 +77,7 @@ function createPlaylistService(paths, storageService) {
         'Canais.m3u8',
         'CanaisBR02.m3u8',
         'CanaisBR04.m3u8',
+        'CanaisBR01.m3u8',
         'CanaisIPTV.m3u8'
       ];
       const items = [];
