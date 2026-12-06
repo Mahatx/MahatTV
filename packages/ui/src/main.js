@@ -19,6 +19,15 @@ import { createSettingsController } from './features/settings/settingsController
 document.addEventListener('DOMContentLoaded', async () => {
   const els = queryDomElements();
 
+  // Exibe versão e número de build sequencial na Sidebar e em Configurações
+  const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.2.0';
+  const appBuild = typeof __APP_BUILD__ !== 'undefined' ? __APP_BUILD__ : 1;
+  const verShort = `v${appVersion} (#${appBuild})`;
+  const sidebarVerEl = document.getElementById('appVersionSidebar');
+  const settingsVerEl = document.getElementById('appVersionSettings');
+  if (sidebarVerEl) sidebarVerEl.textContent = verShort;
+  if (settingsVerEl) settingsVerEl.textContent = `MahatTV v${appVersion} (Build #${appBuild})`;
+
   // Referências cruzadas resolvidas via callbacks para manter cada feature desacoplada
   let scanner;
   let githubSync;

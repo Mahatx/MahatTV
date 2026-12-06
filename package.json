@@ -1,6 +1,6 @@
 {
   "name": "mahattv",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "MahatTV • Glass Stream Player (Web, Desktop & Mobile)",
   "author": "Mahatx",
   "private": true,
@@ -18,7 +18,13 @@
     "build:desktop:dir": "npm run build:ui && electron-builder --dir --config apps/desktop/electron-builder.yml",
     "mobile:sync": "npm run build:ui && node scripts/mobile.js sync",
     "mobile:android": "npm run build:ui && node scripts/mobile.js open android",
-    "build:apk": "npm run mobile:sync && node scripts/build-apk.js"
+    "version:show": "node scripts/version.js show",
+    "version:patch": "node scripts/version.js patch",
+    "version:minor": "node scripts/version.js minor",
+    "version:major": "node scripts/version.js major",
+    "version:build": "node scripts/version.js build",
+    "build:apk": "node scripts/version.js patch && npm run mobile:sync && node scripts/build-apk.js",
+    "build:apk:same": "node scripts/version.js sync && npm run mobile:sync && node scripts/build-apk.js"
   },
   "dependencies": {
     "@capacitor/app": "^7.0.1",
