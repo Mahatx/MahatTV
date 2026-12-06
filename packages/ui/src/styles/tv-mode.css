@@ -529,16 +529,16 @@ body.ui-simple.tv-active.tv-overlay-open #browseWorkspace {
   }
 
   body.ui-simple.tv-active.tv-overlay-open .sidebar {
-    top: 8px;
-    bottom: 8px;
+    top: max(8px, env(safe-area-inset-top));
+    bottom: max(8px, env(safe-area-inset-bottom));
     left: 8px;
-    z-index: 135;
+    z-index: 150;
     width: min(320px, calc(100vw - 24px));
     min-width: 0;
   }
 
   body.ui-simple.tv-active.tv-overlay-open .sidebar-backdrop {
-    z-index: 125;
+    z-index: 140;
   }
 
   body.ui-simple.tv-active.tv-overlay-open .mobile-bottom-nav {
@@ -698,14 +698,23 @@ body.native-exo-active.tv-active.tv-overlay-open #browseWorkspace {
 
 body.native-exo-active.tv-active.tv-overlay-open .sidebar {
   position: fixed;
-  top: 8px;
-  bottom: 8px;
+  top: max(8px, env(safe-area-inset-top));
+  bottom: max(8px, env(safe-area-inset-bottom));
   left: 8px;
-  z-index: 135;
+  z-index: 150;
   width: min(320px, calc(100vw - 24px));
   min-width: 0;
   opacity: 1;
+}
+
+body.native-exo-active.tv-active.tv-overlay-open .sidebar.open {
   pointer-events: auto;
+  visibility: visible;
+  transform: translateX(0);
+}
+
+body.native-exo-active.tv-active.tv-overlay-open .sidebar-backdrop {
+  z-index: 140;
 }
 
 body.native-exo-active.tv-active.tv-overlay-open .mobile-bottom-nav {

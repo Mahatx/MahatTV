@@ -51,7 +51,7 @@ body {
 .ambient-bg {
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: -1;
   pointer-events: none;
   overflow: hidden;
   background: radial-gradient(circle at 50% 0%, #0f172a 0%, #050811 85%);
