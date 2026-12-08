@@ -29,7 +29,8 @@ function filterItems(items, { category, typeFilter, search, verifiedMap }) {
     filtered = filtered.filter(
       (item) =>
         item.name.toLowerCase().includes(search) ||
-        item.group.toLowerCase().includes(search)
+        item.group.toLowerCase().includes(search) ||
+        (item.originalGroup && item.originalGroup.toLowerCase().includes(search))
     );
   }
 

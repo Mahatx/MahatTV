@@ -1,5 +1,6 @@
 import { CapacitorHttp } from '@capacitor/core';
 import { sortClientItems, tryConvertXtreamToHls } from '../utils/format.js';
+import { normalizeCategory } from '../utils/categoryNormalizer.js';
 import { mobilePlaylistStore } from './mobilePlaylistStore.js';
 import { mobileEpgService } from './mobileEpgService.js';
 
@@ -114,6 +115,8 @@ function loadVerifiedFromStorage() {
     if (Array.isArray(arr)) {
       for (const entry of arr) {
         if (entry && entry.url && entry.item) {
+          entry.item.originalGroup = entry.item.originalGroup || entry.item.group;
+          entry.item.group = normalizeCategory(entry.item.group, { isLive: true });
           verifiedMap.set(entry.url, entry);
         }
       }
@@ -141,7 +144,7 @@ function ensureSeedLoaded() {
           const prevSig = localStorage.getItem(VERIFIED_SEED_SIG_KEY) || '';
 
           if (prevSig !== nextSig) {
-            // Novo APK com lista verificada atualizada: remove entradas antigas/mortas e preserva apenas scans mais recentes do usuário
+            // Novo APK com lista verificada atualizada: limpa entradas antigas/mortas e aplica o seed completo em memória
             for (const [url, existing] of Array.from(verifiedMap.entries())) {
               if (!existing || (existing.checkedAt || 0) < maxSeedTs) {
                 verifiedMap.delete(url);
@@ -149,24 +152,25 @@ function ensureSeedLoaded() {
             }
             for (const entry of arr) {
               if (entry && entry.url && entry.item) {
+                entry.item.originalGroup = entry.item.originalGroup || entry.item.group;
+                entry.item.group = normalizeCategory(entry.item.group, { isLive: true });
                 verifiedMap.set(entry.url, entry);
               }
             }
             try {
               localStorage.setItem(VERIFIED_SEED_SIG_KEY, nextSig);
+              localStorage.removeItem(VERIFIED_STORAGE_KEY);
             } catch {
               // Ignorar
             }
-            saveVerifiedToStorage(false);
           } else {
-            let added = 0;
             for (const entry of arr) {
               if (entry && entry.url && entry.item && !verifiedMap.has(entry.url)) {
+                entry.item.originalGroup = entry.item.originalGroup || entry.item.group;
+                entry.item.group = normalizeCategory(entry.item.group, { isLive: true });
                 verifiedMap.set(entry.url, entry);
-                added++;
               }
             }
-            if (added > 0) saveVerifiedToStorage(false);
           }
         }
       }
@@ -596,11 +600,13 @@ function parseM3u8Text(text, fileName) {
       const type = detectType(line);
       const isLive = type !== 'mp4';
       if (isLive) liveCount++;
+      const unifiedGroup = normalizeCategory(m.group, { isLive });
       items.push({
         id: `${fileName}:${items.length}`,
         name: m.name,
         logo: m.logo,
-        group: m.group,
+        group: unifiedGroup,
+        originalGroup: m.group,
         tvgId: m.tvgId,
         url: line,
         playlist: fileName,
@@ -608,7 +614,7 @@ function parseM3u8Text(text, fileName) {
         isLive,
         status: null
       });
-      categories.set(m.group, (categories.get(m.group) || 0) + 1);
+      categories.set(unifiedGroup, (categories.get(unifiedGroup) || 0) + 1);
       meta = null;
     }
   }
@@ -855,7 +861,12 @@ export const mobileLocalEngine = {
 
     if (params.search) {
       const q = params.search.toLowerCase();
-      list = list.filter((it) => it.name.toLowerCase().includes(q) || it.group.toLowerCase().includes(q));
+      list = list.filter(
+        (it) =>
+          it.name.toLowerCase().includes(q) ||
+          it.group.toLowerCase().includes(q) ||
+          (it.originalGroup && it.originalGroup.toLowerCase().includes(q))
+      );
     }
 
     if (params.sort && params.sort !== 'default') {
@@ -1109,7 +1120,12 @@ export const mobileLocalEngine = {
 
     if (params.search) {
       const q = params.search.toLowerCase();
-      list = list.filter((it) => it.name.toLowerCase().includes(q) || it.group.toLowerCase().includes(q));
+      list = list.filter(
+        (it) =>
+          it.name.toLowerCase().includes(q) ||
+          it.group.toLowerCase().includes(q) ||
+          (it.originalGroup && it.originalGroup.toLowerCase().includes(q))
+      );
     }
 
     const favUrls = new Set();

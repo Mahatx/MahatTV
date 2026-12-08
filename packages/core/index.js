@@ -1,6 +1,7 @@
 const { detectStreamType, isLiveChannel } = require('./m3u8/liveFilter');
 const { parseExtInf } = require('./m3u8/parser');
 const { getQualityRank, getStatusRank, compareBySortMode, sortRawChannelItems } = require('./channels/sorter');
+const { CANONICAL_CATEGORIES, normalizeCategory } = require('./channels/categoryNormalizer');
 const { decodeXmlEntities, parseXmltvDate, parseXmltvIntoMaps } = require('./epg/xmltvParser');
 const {
   EPG_ALIASES,
@@ -20,6 +21,8 @@ module.exports = {
   getStatusRank,
   compareBySortMode,
   sortRawChannelItems,
+  CANONICAL_CATEGORIES,
+  normalizeCategory,
   decodeXmlEntities,
   parseXmltvDate,
   parseXmltvIntoMaps,

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
-const { detectStreamType, isLiveChannel, parseExtInf } = require('../../core');
+const { detectStreamType, isLiveChannel, parseExtInf, normalizeCategory } = require('../../core');
 
 function createPlaylistService(paths, storageService) {
   const playlistCache = new Map();
@@ -43,9 +43,16 @@ function createPlaylistService(paths, storageService) {
 
       for (const entry of verifiedMap.values()) {
         if (entry.status === targetStatus && entry.item) {
-          const it = { ...entry.item, status: entry.status, isLive: true };
+          const unifiedGroup = normalizeCategory(entry.item.group, { isLive: true });
+          const it = {
+            ...entry.item,
+            originalGroup: entry.item.originalGroup || entry.item.group,
+            group: unifiedGroup,
+            status: entry.status,
+            isLive: true
+          };
           items.push(it);
-          categories.set(it.group, (categories.get(it.group) || 0) + 1);
+          categories.set(unifiedGroup, (categories.get(unifiedGroup) || 0) + 1);
         }
       }
 
@@ -156,12 +163,14 @@ function createPlaylistService(paths, storageService) {
 
         const isLive = isLiveChannel(line, meta.name, meta.group, fileName);
         if (isLive) liveCount++;
+        const unifiedGroup = normalizeCategory(meta.group, { isLive });
 
         const item = {
           id: `${fileName}:${items.length}`,
           name: meta.name,
           logo: meta.logo,
-          group: meta.group,
+          group: unifiedGroup,
+          originalGroup: meta.group,
           tvgId: meta.tvgId,
           url: line,
           playlist: fileName,
@@ -170,7 +179,7 @@ function createPlaylistService(paths, storageService) {
         };
 
         items.push(item);
-        categories.set(meta.group, (categories.get(meta.group) || 0) + 1);
+        categories.set(unifiedGroup, (categories.get(unifiedGroup) || 0) + 1);
         currentMeta = null;
       }
     }

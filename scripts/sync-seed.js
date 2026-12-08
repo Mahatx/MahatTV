@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { normalizeCategory } = require('../packages/core');
 
 /**
  * Gera seeds compactos em packages/ui/public/seed/ a partir de storage/data/
@@ -18,7 +19,16 @@ if (fs.existsSync(VERIFIED_SRC)) {
   try {
     const all = JSON.parse(fs.readFileSync(VERIFIED_SRC, 'utf8'));
     if (Array.isArray(all)) {
-      onlineEntries = all.filter((e) => e && e.status === 'online' && e.url && e.item);
+      onlineEntries = all
+        .filter((e) => e && e.status === 'online' && e.url && e.item)
+        .map((e) => ({
+          ...e,
+          item: {
+            ...e.item,
+            originalGroup: e.item.originalGroup || e.item.group,
+            group: normalizeCategory(e.item.group, { isLive: true })
+          }
+        }));
     }
   } catch (err) {
     console.warn('[Seed] Aviso ao ler verified-streams.json:', err.message);

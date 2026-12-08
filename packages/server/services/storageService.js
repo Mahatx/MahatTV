@@ -1,5 +1,5 @@
 const fs = require('fs');
-const { isLiveChannel } = require('../../core');
+const { isLiveChannel, normalizeCategory } = require('../../core');
 
 function createStorageService(paths) {
   const verifiedMap = new Map();
@@ -18,7 +18,8 @@ function createStorageService(paths) {
       for (const entry of allEntries) {
         const it = entry.item;
         if (!it || !isLiveChannel(it.url, it.name, it.group, it.playlist)) continue;
-        const extinf = `#EXTINF:-1 tvg-id="${it.tvgId || ''}" tvg-name="${it.name || ''}" tvg-logo="${it.logo || ''}" group-title="${it.group || 'Sem Categoria'}",${it.name || 'Canal'}`;
+        const unifiedGroup = normalizeCategory(it.group, { isLive: true });
+        const extinf = `#EXTINF:-1 tvg-id="${it.tvgId || ''}" tvg-name="${it.name || ''}" tvg-logo="${it.logo || ''}" group-title="${unifiedGroup}",${it.name || 'Canal'}`;
         if (entry.status === 'online') {
           onlineLines.push(extinf, it.url);
         } else if (entry.status === 'offline') {
@@ -54,6 +55,8 @@ function createStorageService(paths) {
               const it = entry.item;
               if (isLiveChannel(it.url, it.name, it.group, it.playlist)) {
                 it.isLive = true;
+                it.originalGroup = it.originalGroup || it.group;
+                it.group = normalizeCategory(it.group, { isLive: true });
                 verifiedMap.set(entry.url, entry);
               } else {
                 removedVod++;
