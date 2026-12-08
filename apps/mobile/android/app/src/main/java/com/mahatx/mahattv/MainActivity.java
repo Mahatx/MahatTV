@@ -80,7 +80,30 @@ public class MainActivity extends BridgeActivity {
                         nativePlayer.seekToLive();
                     }
                 }
+
+                @JavascriptInterface
+                public void setFullscreen(boolean enabled) {
+                    if (nativePlayer != null) {
+                        nativePlayer.setImmersiveFullscreen(enabled);
+                    }
+                }
+
+                @JavascriptInterface
+                public String cycleResizeMode() {
+                    if (nativePlayer != null) {
+                        return nativePlayer.cycleResizeMode();
+                    }
+                    return "AJUSTAR";
+                }
             }, "MahatNative");
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && nativePlayer != null) {
+            nativePlayer.reapplyImmersiveIfNeeded();
         }
     }
 

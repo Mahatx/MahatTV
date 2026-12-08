@@ -522,11 +522,43 @@ export function createPlayerController({
       els.ctrlVolumeSlider.value = isMuted ? 0 : vol;
     };
 
+    let resizeToastTimer = null;
     const toggleFullscreen = () => {
-      if (!document.fullscreenElement) {
-        (els.videoWrapper.requestFullscreen || video.requestFullscreen).call(els.videoWrapper);
-      } else if (document.exitFullscreen) {
-        document.exitFullscreen();
+      if (nativeExoActive) {
+        try {
+          window.MahatNative?.setFullscreen?.(true);
+          const modeLabel = window.MahatNative?.cycleResizeMode?.() || 'PREENCHER';
+          updateLiveBadgeUI(true, `⛶ TELA CHEIA • ${modeLabel}`);
+          clearTimeout(resizeToastTimer);
+          resizeToastTimer = setTimeout(() => {
+            if (!nativeExoPaused) updateLiveBadgeUI(true, 'AO VIVO');
+          }, 2200);
+          wakeControls(2600);
+        } catch {
+          // Ignorar
+        }
+        return;
+      }
+
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!fsEl) {
+        const reqFs =
+          els.videoWrapper.requestFullscreen ||
+          els.videoWrapper.webkitRequestFullscreen ||
+          video.requestFullscreen ||
+          video.webkitRequestFullscreen;
+        if (reqFs) {
+          Promise.resolve(reqFs.call(els.videoWrapper)).catch(() => {
+            if (typeof video.webkitEnterFullscreen === 'function') {
+              video.webkitEnterFullscreen();
+            }
+          });
+        } else if (typeof video.webkitEnterFullscreen === 'function') {
+          video.webkitEnterFullscreen();
+        }
+      } else {
+        const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exitFs) exitFs.call(document);
       }
     };
 

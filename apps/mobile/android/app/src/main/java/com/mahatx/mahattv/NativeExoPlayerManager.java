@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -11,12 +12,16 @@ import android.view.Gravity;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
@@ -67,6 +72,8 @@ public class NativeExoPlayerManager {
     private boolean usingHls = false;
     private boolean triedTsFallback = false;
     private boolean hasRenderedFrame = false;
+    private boolean immersiveFullscreen = false;
+    private int resizeModeIndex = 0; // 0 = FIT, 1 = ZOOM (preencher sem tarjas), 2 = FILL (esticar)
     private int reconnectAttempts = 0;
     private float currentVolume = 1.0f;
 
@@ -339,6 +346,75 @@ public class NativeExoPlayerManager {
         }
     }
 
+    public void setImmersiveFullscreen(boolean enabled) {
+        mainHandler.post(() -> {
+            immersiveFullscreen = enabled;
+            applySystemBarsState(enabled);
+        });
+    }
+
+    public void reapplyImmersiveIfNeeded() {
+        if (immersiveFullscreen) {
+            mainHandler.post(() -> applySystemBarsState(true));
+        }
+    }
+
+    private void applySystemBarsState(boolean hideBars) {
+        try {
+            Window window = activity.getWindow();
+            if (window == null) return;
+            View decorView = window.getDecorView();
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams lp = window.getAttributes();
+                lp.layoutInDisplayCutoutMode = hideBars
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+                window.setAttributes(lp);
+            }
+
+            WindowCompat.setDecorFitsSystemWindows(window, !hideBars);
+            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
+            if (controller != null) {
+                if (hideBars) {
+                    controller.setSystemBarsBehavior(
+                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    );
+                    controller.hide(WindowInsetsCompat.Type.systemBars());
+                } else {
+                    controller.show(WindowInsetsCompat.Type.systemBars());
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Aviso ao alterar barras do sistema: " + e.getMessage());
+        }
+    }
+
+    public String cycleResizeMode() {
+        resizeModeIndex = (resizeModeIndex + 1) % 3;
+        final int nextIdx = resizeModeIndex;
+        final String label;
+        final int mode;
+        if (nextIdx == 1) {
+            mode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
+            label = "PREENCHER";
+        } else if (nextIdx == 2) {
+            mode = AspectRatioFrameLayout.RESIZE_MODE_FILL;
+            label = "ESTICAR";
+        } else {
+            mode = AspectRatioFrameLayout.RESIZE_MODE_FIT;
+            label = "AJUSTAR";
+        }
+        mainHandler.post(() -> {
+            if (aspectFrame != null) {
+                aspectFrame.setResizeMode(mode);
+            }
+            immersiveFullscreen = true;
+            applySystemBarsState(true);
+        });
+        return label;
+    }
+
     public void play(String originalUrl, String hlsCandidateUrl, boolean preferHls) {
         mainHandler.post(() -> {
             ensurePlayer();
@@ -356,6 +432,8 @@ public class NativeExoPlayerManager {
 
             videoRoot.setVisibility(View.VISIBLE);
             setWebViewTransparent(true);
+            immersiveFullscreen = true;
+            applySystemBarsState(true);
 
             String firstUrl = startWithHls && !currentHlsUrl.isEmpty() ? currentHlsUrl : currentOriginalUrl;
             emitEvent("buffering", "Conectando ao canal...");
@@ -368,6 +446,7 @@ public class NativeExoPlayerManager {
         mainHandler.post(() -> {
             active = false;
             hasRenderedFrame = false;
+            immersiveFullscreen = false;
             cancelWatchdog();
             if (exoPlayer != null) {
                 exoPlayer.stop();
@@ -377,6 +456,7 @@ public class NativeExoPlayerManager {
                 videoRoot.setVisibility(View.GONE);
             }
             setWebViewTransparent(false);
+            applySystemBarsState(false);
         });
     }
 
