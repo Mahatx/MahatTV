@@ -7,6 +7,11 @@ let mainWindow = null;
 let embeddedServer = null;
 let serverInfo = null;
 
+// Identificador oficial no Windows (ícone na barra de tarefas e notificações)
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.mahatx.mahattv');
+}
+
 // Garantir instância única do aplicativo Desktop
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
