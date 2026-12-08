@@ -8,6 +8,77 @@ const GITHUB_REPO = 'Iptv-Brasil-2026';
 const GITHUB_BRANCH = 'master';
 const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}.git`;
 
+// Fontes oficiais adicionais (iptv-org/iptv + Free-TV/IPTV)
+const EXTRA_PLAYLIST_SOURCES = [
+  {
+    name: 'FreeTV-BR.m3u8',
+    source: 'Free-TV/IPTV',
+    downloadUrl: 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_brazil.m3u8',
+    fallbackSize: 9_000
+  },
+  {
+    name: 'FreeTV-PT.m3u8',
+    source: 'Free-TV/IPTV',
+    downloadUrl: 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_portugal.m3u8',
+    fallbackSize: 10_500
+  },
+  {
+    name: 'IPTVOrg-BR.m3u8',
+    source: 'iptv-org/iptv',
+    downloadUrl: 'https://iptv-org.github.io/iptv/countries/br.m3u',
+    fallbackSize: 82_000
+  },
+  {
+    name: 'IPTVOrg-PT.m3u8',
+    source: 'iptv-org/iptv',
+    downloadUrl: 'https://iptv-org.github.io/iptv/languages/por.m3u',
+    fallbackSize: 108_000
+  },
+  {
+    name: 'FreeTV-Global.m3u8',
+    source: 'Free-TV/IPTV',
+    downloadUrl: 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8',
+    fallbackSize: 580_000
+  },
+  {
+    name: 'IPTVOrg-Global.m3u8',
+    source: 'iptv-org/iptv',
+    downloadUrl: 'https://iptv-org.github.io/iptv/index.m3u',
+    fallbackSize: 2_600_000
+  }
+];
+
+function headRemoteFile(fileUrl, redirectCount = 0) {
+  return new Promise((resolve) => {
+    if (redirectCount > 4) return resolve({ size: 0, etag: '' });
+    const req = https.request(
+      fileUrl,
+      {
+        method: 'HEAD',
+        headers: { 'User-Agent': 'MahatTV-Glass-Stream-Player' },
+        timeout: 8000
+      },
+      (res) => {
+        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+          res.resume();
+          const next = new URL(res.headers.location, fileUrl).toString();
+          return headRemoteFile(next, redirectCount + 1).then(resolve);
+        }
+        res.resume();
+        const size = parseInt(res.headers['content-length'] || '0', 10) || 0;
+        const etag = String(res.headers.etag || '').replace(/["W/]/g, '').slice(0, 12);
+        resolve({ size, etag, ok: res.statusCode >= 200 && res.statusCode < 300 });
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ size: 0, etag: '', ok: false });
+    });
+    req.on('error', () => resolve({ size: 0, etag: '', ok: false }));
+    req.end();
+  });
+}
+
 function fetchGitHubJson(apiPath) {
   return new Promise((resolve, reject) => {
     const req = https.get(
@@ -185,6 +256,39 @@ function createGithubSyncService(paths, playlistService) {
           downloadUrl:
             remote.download_url ||
             `https://raw.githubusercontent.com/${GITHUB_OWNER}/${GITHUB_REPO}/${GITHUB_BRANCH}/${encodeURIComponent(remote.name)}`
+        });
+      }
+
+      // Fontes extras oficiais: iptv-org/iptv e Free-TV/IPTV
+      const extraHeads = await Promise.all(
+        EXTRA_PLAYLIST_SOURCES.map(async (src) => {
+          const head = await headRemoteFile(src.downloadUrl);
+          return { src, head };
+        })
+      );
+
+      for (const { src, head } of extraHeads) {
+        const localInfo = await computeLocalGitBlobSha(src.name);
+        const remoteSize = head.size || src.fallbackSize;
+        let status = 'up_to_date';
+        if (!localInfo) {
+          status = 'missing_local';
+          outdatedCount++;
+        } else if (head.ok && head.size > 0 && Math.abs(localInfo.size - head.size) > 64) {
+          status = 'outdated';
+          outdatedCount++;
+        }
+
+        fileStatuses.push({
+          name: src.name,
+          source: src.source,
+          remoteSize,
+          remoteSizeMB: (remoteSize / (1024 * 1024)).toFixed(2),
+          remoteSha: head.etag || (localInfo ? localInfo.sha.slice(0, 7) : src.source),
+          localSize: localInfo ? localInfo.size : 0,
+          localSha: localInfo ? localInfo.sha : null,
+          status,
+          downloadUrl: src.downloadUrl
         });
       }
 

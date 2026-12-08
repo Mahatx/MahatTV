@@ -168,7 +168,7 @@ export function createGithubSyncController({ state, els, onToggleSidebar, onRelo
     }
     if (els.forcePullAllGithubBtn) {
       els.forcePullAllGithubBtn.addEventListener('click', () => {
-        if (!confirm('Deseja baixar novamente todas as 7 listas (.m3u8) direto do GitHub?')) return;
+        if (!confirm('Deseja baixar novamente todas as listas (.m3u8) dos repositórios configurados?')) return;
         triggerGithubUpdate({ forceAll: true });
       });
     }

@@ -16,8 +16,65 @@ const GITHUB_BRANCH = 'master';
 const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}.git`;
 const REMOTE_BASE = `https://raw.githubusercontent.com/${GITHUB_OWNER}/${GITHUB_REPO}/${GITHUB_BRANCH}`;
 
-const BR_LIVE_LISTS = ['CanaisBR03.m3u8', 'Canais.m3u8', 'CanaisBR02.m3u8', 'CanaisBR04.m3u8', 'CanaisBR01.m3u8'];
-const ALL_LIVE_LISTS = ['CanaisBR03.m3u8', 'Canais.m3u8', 'CanaisBR02.m3u8', 'CanaisBR04.m3u8', 'CanaisBR01.m3u8', 'CanaisIPTV.m3u8'];
+const BR_LIVE_LISTS = [
+  'CanaisBR03.m3u8',
+  'Canais.m3u8',
+  'CanaisBR02.m3u8',
+  'CanaisBR04.m3u8',
+  'CanaisBR01.m3u8',
+  'FreeTV-BR.m3u8',
+  'FreeTV-PT.m3u8',
+  'IPTVOrg-BR.m3u8',
+  'IPTVOrg-PT.m3u8'
+];
+const ALL_LIVE_LISTS = [
+  'CanaisBR03.m3u8',
+  'Canais.m3u8',
+  'CanaisBR02.m3u8',
+  'CanaisBR04.m3u8',
+  'CanaisBR01.m3u8',
+  'FreeTV-BR.m3u8',
+  'FreeTV-PT.m3u8',
+  'IPTVOrg-BR.m3u8',
+  'IPTVOrg-PT.m3u8',
+  'FreeTV-Global.m3u8',
+  'IPTVOrg-Global.m3u8',
+  'CanaisIPTV.m3u8'
+];
+
+// Fontes extras oficiais (iptv-org/iptv + Free-TV/IPTV)
+const EXTRA_PLAYLIST_SOURCES = [
+  {
+    name: 'FreeTV-BR.m3u8',
+    remoteSize: 9_000,
+    downloadUrl: 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_brazil.m3u8'
+  },
+  {
+    name: 'FreeTV-PT.m3u8',
+    remoteSize: 10_500,
+    downloadUrl: 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_portugal.m3u8'
+  },
+  {
+    name: 'IPTVOrg-BR.m3u8',
+    remoteSize: 82_000,
+    downloadUrl: 'https://iptv-org.github.io/iptv/countries/br.m3u'
+  },
+  {
+    name: 'IPTVOrg-PT.m3u8',
+    remoteSize: 108_000,
+    downloadUrl: 'https://iptv-org.github.io/iptv/languages/por.m3u'
+  },
+  {
+    name: 'FreeTV-Global.m3u8',
+    remoteSize: 580_000,
+    downloadUrl: 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8'
+  },
+  {
+    name: 'IPTVOrg-Global.m3u8',
+    remoteSize: 2_600_000,
+    downloadUrl: 'https://iptv-org.github.io/iptv/index.m3u'
+  }
+];
 
 // Lista de fallback caso a API do GitHub atinja rate-limit temporário
 const FALLBACK_REPO_FILES = [
@@ -27,7 +84,8 @@ const FALLBACK_REPO_FILES = [
   { name: 'CanaisBR04.m3u8', remoteSize: 750_000 },
   { name: 'CanaisBR01.m3u8', remoteSize: 1_500_000 },
   { name: 'CanaisIPTV.m3u8', remoteSize: 4_500_000 },
-  { name: 'Filmes-Series.m3u8', remoteSize: 16_000_000 }
+  { name: 'Filmes-Series.m3u8', remoteSize: 16_000_000 },
+  ...EXTRA_PLAYLIST_SOURCES
 ];
 
 const VERIFIED_STORAGE_KEY = 'mahattv_mobile_verified_v1';
@@ -339,7 +397,10 @@ async function checkGithubUpdatesMobile(force = false) {
       ? contents.filter((item) => item.type === 'file' && item.name.toLowerCase().endsWith('.m3u8'))
       : [];
 
-    await recomputeGithubStatusesFromLocal(remoteM3u8.length ? remoteM3u8 : FALLBACK_REPO_FILES);
+    const combinedRemote = remoteM3u8.length
+      ? [...remoteM3u8, ...EXTRA_PLAYLIST_SOURCES]
+      : FALLBACK_REPO_FILES;
+    await recomputeGithubStatusesFromLocal(combinedRemote);
     githubSyncState.lastCheckedAt = Date.now();
   } catch (err) {
     githubSyncState.error = err?.message || 'Erro ao consultar GitHub';
@@ -597,7 +658,9 @@ async function ensurePlaylistLoaded(fileName) {
   // 2. Se ainda não existe localmente, baixa sob demanda do GitHub e salva no IndexedDB
   if (!text) {
     try {
-      const ghEntry = githubSyncState.files.find((f) => f.name === fileName);
+      const ghEntry =
+        githubSyncState.files.find((f) => f.name === fileName) ||
+        EXTRA_PLAYLIST_SOURCES.find((f) => f.name === fileName);
       const url = ghEntry?.downloadUrl || `${REMOTE_BASE}/${encodeURIComponent(fileName)}`;
       const res = await downloadTextWithProgress(url, null, 45000);
       text = res.text;
