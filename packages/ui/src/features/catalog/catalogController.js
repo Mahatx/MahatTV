@@ -402,6 +402,54 @@ export function createCatalogController({
     els.closeSidebarBtn.addEventListener('click', () => toggleMobileSidebar(false));
     els.sidebarBackdrop.addEventListener('click', () => toggleMobileSidebar(false));
 
+    // Modo compacto da barra lateral + recolher ferramentas (persiste entre sessões)
+    const compactBtn = document.getElementById('sidebarCompactBtn');
+    const toolsWrap = document.querySelector('.sidebar-tools-collapsible');
+    const toolsToggleBtn = document.getElementById('sidebarToolsToggleBtn');
+
+    const applySidebarCompact = (compact) => {
+      els.sidebar.classList.toggle('is-compact', compact);
+      if (compactBtn) {
+        compactBtn.classList.toggle('active', compact);
+        compactBtn.title = compact
+          ? 'Expandir menu lateral (mostrar mais detalhes)'
+          : 'Compactar menu lateral (menos informações)';
+      }
+      if (toolsWrap && compact) {
+        toolsWrap.classList.add('collapsed');
+        if (toolsToggleBtn) toolsToggleBtn.setAttribute('aria-expanded', 'false');
+      }
+    };
+
+    const savedCompact = localStorage.getItem('mahattv_sidebar_compact') === '1';
+    const savedToolsCollapsed = localStorage.getItem('mahattv_sidebar_tools_collapsed') === '1';
+    applySidebarCompact(savedCompact);
+    if (toolsWrap && savedToolsCollapsed) {
+      toolsWrap.classList.add('collapsed');
+      if (toolsToggleBtn) toolsToggleBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    if (compactBtn) {
+      compactBtn.addEventListener('click', () => {
+        const next = !els.sidebar.classList.contains('is-compact');
+        localStorage.setItem('mahattv_sidebar_compact', next ? '1' : '0');
+        applySidebarCompact(next);
+        if (!next && toolsWrap && localStorage.getItem('mahattv_sidebar_tools_collapsed') !== '1') {
+          toolsWrap.classList.remove('collapsed');
+          if (toolsToggleBtn) toolsToggleBtn.setAttribute('aria-expanded', 'true');
+        }
+      });
+    }
+
+    if (toolsToggleBtn && toolsWrap) {
+      toolsToggleBtn.addEventListener('click', () => {
+        const nextCollapsed = !toolsWrap.classList.contains('collapsed');
+        toolsWrap.classList.toggle('collapsed', nextCollapsed);
+        toolsToggleBtn.setAttribute('aria-expanded', String(!nextCollapsed));
+        localStorage.setItem('mahattv_sidebar_tools_collapsed', nextCollapsed ? '1' : '0');
+      });
+    }
+
     els.mobNavOnline.addEventListener('click', () => {
       resetFilterChipToAll();
       selectPlaylist('__ONLINE__');

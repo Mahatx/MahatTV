@@ -47,6 +47,14 @@
           <h1>MahatTV</h1>
           <span class="subtitle">Glass Stream Player • <span id="appVersionSidebar">v2.2.0</span></span>
         </div>
+        <button id="sidebarCompactBtn" class="icon-circle-btn sidebar-compact-btn" title="Alternar menu compacto (menos informações)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 14 10 14 10 20"></polyline>
+            <polyline points="20 10 14 10 14 4"></polyline>
+            <line x1="14" y1="10" x2="21" y2="3"></line>
+            <line x1="3" y1="21" x2="10" y2="14"></line>
+          </svg>
+        </button>
         <button id="closeSidebarBtn" class="icon-circle-btn mobile-only" title="Fechar menu">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
             <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -99,30 +107,39 @@
           </button>
         </div>
 
-        <button id="openScannerBtn" class="btn-scanner-trigger complete-only">
-          <span class="round-icon-sm">⚡</span>
-          <span>Verificar Canais Ao Vivo</span>
-        </button>
+        <div class="sidebar-tools-collapsible complete-only">
+          <button id="sidebarToolsToggleBtn" type="button" class="sidebar-collapse-toggle" aria-expanded="true">
+            <span>🛠️ Ferramentas &amp; Arquivos (.m3u8)</span>
+            <span class="collapse-chevron">▾</span>
+          </button>
 
-        <!-- Card de Sincronização com GitHub (Ramys/Iptv-Brasil-2026) -->
-        <div id="githubMiniCard" class="github-mini-card complete-only">
-          <div class="gh-mini-top">
-            <span id="ghStatusDot" class="gh-dot checking"></span>
-            <span id="ghMiniStatusText" class="gh-mini-text">Verificando GitHub...</span>
-          </div>
-          <div class="gh-mini-actions">
-            <button id="openGithubPanelBtn" class="gh-mini-btn">🔄 Repositório & Listas</button>
-            <button id="quickUpdateGithubBtn" class="gh-mini-btn gh-btn-highlight hidden">⬇️ Atualizar</button>
+          <div id="sidebarToolsBody" class="sidebar-tools-body">
+            <button id="openScannerBtn" class="btn-scanner-trigger complete-only">
+              <span class="round-icon-sm">⚡</span>
+              <span>Verificar Canais Ao Vivo</span>
+            </button>
+
+            <!-- Card de Sincronização com GitHub (Ramys/Iptv-Brasil-2026) -->
+            <div id="githubMiniCard" class="github-mini-card complete-only">
+              <div class="gh-mini-top">
+                <span id="ghStatusDot" class="gh-dot checking"></span>
+                <span id="ghMiniStatusText" class="gh-mini-text">Verificando GitHub...</span>
+              </div>
+              <div class="gh-mini-actions">
+                <button id="openGithubPanelBtn" class="gh-mini-btn">🔄 Repositório & Listas</button>
+                <button id="quickUpdateGithubBtn" class="gh-mini-btn gh-btn-highlight hidden">⬇️ Atualizar</button>
+              </div>
+            </div>
+
+            <div id="playlistFileSection" class="sidebar-section complete-only">
+              <label for="playlistSelect" class="section-label">Arquivo de Lista (.m3u8)</label>
+              <div class="glass-select-wrapper">
+                <select id="playlistSelect" class="select-input"></select>
+              </div>
+              <div id="playlistStats" class="playlist-stats">Carregando listas...</div>
+            </div>
           </div>
         </div>
-      </div>
-
-      <div id="playlistFileSection" class="sidebar-section complete-only">
-        <label for="playlistSelect" class="section-label">Arquivo de Lista (.m3u8)</label>
-        <div class="glass-select-wrapper">
-          <select id="playlistSelect" class="select-input"></select>
-        </div>
-        <div id="playlistStats" class="playlist-stats">Carregando listas...</div>
       </div>
 
       <div class="sidebar-section categories-section">

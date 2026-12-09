@@ -9,16 +9,173 @@
   gap: 16px;
 }
 
-/* Barra Lateral (Flutuante no Desktop) */
+/* Barra Lateral (Flutuante no Desktop — rolagem suave sem barra visível) */
 .sidebar {
   width: 325px;
   min-width: 325px;
+  max-height: 100%;
   border-radius: var(--radius-xl);
   display: flex;
   flex-direction: column;
   padding: 18px;
-  gap: 16px;
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  gap: 14px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), width 0.2s ease, padding 0.2s ease;
+}
+
+.sidebar::-webkit-scrollbar,
+.category-list::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.sidebar-compact-btn {
+  width: 34px;
+  height: 34px;
+  opacity: 0.85;
+}
+
+.sidebar-compact-btn.active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(99, 102, 241, 0.28));
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+  opacity: 1;
+}
+
+.sidebar-tools-collapsible {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.sidebar-collapse-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--glass-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.sidebar-collapse-toggle:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text-primary);
+}
+
+.sidebar-collapse-toggle .collapse-chevron {
+  transition: transform 0.2s ease;
+  font-size: 13px;
+}
+
+.sidebar-tools-collapsible.collapsed .collapse-chevron {
+  transform: rotate(-90deg);
+}
+
+.sidebar-tools-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sidebar-tools-collapsible.collapsed .sidebar-tools-body {
+  display: none;
+}
+
+/* Modo Compacto da Sidebar (menos informações, mais espaço para Categorias) */
+.sidebar.is-compact {
+  padding: 13px;
+  gap: 10px;
+}
+
+.sidebar.is-compact .brand {
+  padding-bottom: 10px;
+  gap: 9px;
+}
+
+.sidebar.is-compact .brand-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+}
+
+.sidebar.is-compact .brand h1 {
+  font-size: 15.5px;
+}
+
+.sidebar.is-compact .subtitle {
+  font-size: 10.5px;
+}
+
+.sidebar.is-compact .section-label {
+  font-size: 9.5px;
+}
+
+.sidebar.is-compact .unified-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sidebar.is-compact .unified-btn {
+  padding: 6px 8px;
+  border-radius: 12px;
+  font-size: 11.5px;
+  gap: 4px;
+}
+
+.sidebar.is-compact .unified-btn .btn-left {
+  gap: 6px;
+  min-width: 0;
+}
+
+.sidebar.is-compact .unified-btn .btn-left span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar.is-compact .round-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.sidebar.is-compact .round-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.sidebar.is-compact .unified-badge {
+  padding: 2px 6px;
+  font-size: 10px;
+}
+
+.sidebar.is-compact .category-item {
+  padding: 7px 10px;
+  font-size: 12px;
+  border-radius: 10px;
+}
+
+.sidebar.is-compact .search-small {
+  padding: 7px 10px 7px 32px;
+  font-size: 12px;
 }
 
 .brand {
@@ -155,6 +312,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .section-label {
@@ -304,28 +462,27 @@
   padding-left: 4px;
 }
 
-/* Lista de Categorias */
+/* Lista de Categorias (rola junto com toda a sidebar de forma fluida e sem scrollbar visível) */
 .categories-section {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
+  min-height: 200px;
 }
 
 .category-list {
   list-style: none;
-  overflow-y: auto;
-  flex: 1;
+  overflow-y: visible;
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding-right: 4px;
+  padding-bottom: 12px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-.category-list::-webkit-scrollbar,
 .main-content::-webkit-scrollbar {
   width: 6px;
 }
 
-.category-list::-webkit-scrollbar-thumb,
 .main-content::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.14);
   border-radius: 999px;
