@@ -73,16 +73,16 @@ export function createPlayerController({
       if (video.buffered && video.buffered.length > 0) {
         const bufferEnd = video.buffered.end(video.buffered.length - 1);
         const lag = bufferEnd - video.currentTime;
-        const safeMargin = 4.0;
+        const safeMargin = state.bufferProfile === 'max' ? 12.0 : state.bufferProfile === 'fast' ? 4.0 : 8.0;
 
-        if ((forceSnap && lag > 8) || lag > 35) {
+        if ((forceSnap && lag > safeMargin + 4) || lag > 55) {
           video.currentTime = Math.max(0, bufferEnd - safeMargin);
           video.playbackRate = 1.0;
           updateLiveBadgeUI(true, 'AO VIVO');
-        } else if (lag > 18) {
-          video.playbackRate = 1.04;
+        } else if (lag > 32) {
+          video.playbackRate = 1.02;
           updateLiveBadgeUI(true, 'AO VIVO');
-        } else if (lag < 8 && video.playbackRate !== 1.0) {
+        } else if (lag < safeMargin + 4 && video.playbackRate !== 1.0) {
           video.playbackRate = 1.0;
           updateLiveBadgeUI(true, 'AO VIVO');
         }
@@ -275,6 +275,7 @@ export function createPlayerController({
       const preferHls = item.type === 'm3u8' || Boolean(convertedHlsUrl);
       const hlsTarget = item.type === 'm3u8' ? item.url : convertedHlsUrl || '';
       els.nowPlayingBadge.textContent = preferHls ? 'AO VIVO • EXOPLAYER HLS' : 'AO VIVO • EXOPLAYER TS';
+      window.MahatNative.setBufferProfile?.(state.bufferProfile || 'stable');
       window.MahatNative.setVolume(nativeExoMuted ? 0 : nativeExoVolume);
       window.MahatNative.playStream(item.url, hlsTarget, preferHls);
       return;
@@ -332,21 +333,35 @@ export function createPlayerController({
         let mediaRecoverAttempts = 0;
         let fallbackTriggered = false;
 
+        const profile = state.bufferProfile || 'stable';
+        const hlsProfileCfg =
+          profile === 'max'
+            ? { back: 45, maxBuf: 90, maxMaxBuf: 180, liveSync: 6, liveMaxLat: 14 }
+            : profile === 'fast'
+            ? { back: 15, maxBuf: 30, maxMaxBuf: 60, liveSync: 2.5, liveMaxLat: 6 }
+            : { back: 30, maxBuf: 60, maxMaxBuf: 120, liveSync: 4, liveMaxLat: 10 };
+
         hlsPlayer = new Hls({
           enableWorker: true,
           lowLatencyMode: false,
-          backBufferLength: isMobile ? 10 : 30,
-          maxBufferLength: isMobile ? 18 : 45,
-          maxMaxBufferLength: isMobile ? 36 : 90,
-          liveSyncDurationCount: isMobile ? 2 : 2.5,
-          liveMaxLatencyDurationCount: isMobile ? 5 : 6,
-          maxLiveSyncPlaybackRate: 1.04,
-          manifestLoadingTimeOut: isMobile ? 7000 : 12000,
-          levelLoadingTimeOut: isMobile ? 7000 : 12000,
-          fragLoadingTimeOut: isMobile ? 9000 : 15000,
-          manifestLoadingMaxRetry: isMobile ? 1 : 4,
-          levelLoadingMaxRetry: isMobile ? 1 : 4,
-          fragLoadingMaxRetry: isMobile ? 2 : 5
+          backBufferLength: hlsProfileCfg.back,
+          maxBufferLength: hlsProfileCfg.maxBuf,
+          maxMaxBufferLength: hlsProfileCfg.maxMaxBuf,
+          maxBufferSize: 120 * 1000 * 1000,
+          maxBufferHole: 1.5,
+          highBufferWatchdogPeriod: 3,
+          nudgeOffset: 0.25,
+          nudgeMaxRetry: 8,
+          liveSyncDurationCount: hlsProfileCfg.liveSync,
+          liveMaxLatencyDurationCount: hlsProfileCfg.liveMaxLat,
+          maxLiveSyncPlaybackRate: 1.01,
+          manifestLoadingTimeOut: isMobile ? 9000 : 14000,
+          levelLoadingTimeOut: isMobile ? 9000 : 14000,
+          fragLoadingTimeOut: isMobile ? 14000 : 20000,
+          manifestLoadingMaxRetry: isMobile ? 2 : 5,
+          levelLoadingMaxRetry: isMobile ? 2 : 5,
+          fragLoadingMaxRetry: 6,
+          fragLoadingRetryDelay: 800
         });
 
         hlsPlayer.loadSource(proxiedHlsUrl);
@@ -358,6 +373,22 @@ export function createPlayerController({
 
         hlsPlayer.on(Hls.Events.ERROR, (_, data) => {
           if (fallbackTriggered) return;
+
+          // Salta pequenos buracos no buffer de streams IPTV sem travar a reprodução
+          if (!data.fatal && data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
+            try {
+              const v = els.videoPlayer;
+              if (v && v.buffered && v.buffered.length > 0) {
+                const end = v.buffered.end(v.buffered.length - 1);
+                if (end - v.currentTime > 0.5) {
+                  v.currentTime = Math.min(end - 0.1, v.currentTime + 0.35);
+                }
+              }
+            } catch {
+              // Ignorar
+            }
+            return;
+          }
 
           // Failover IMEDIATO (<0.3s) quando servidor Xtream retorna 403/404/502/503 no manifesto .m3u8
           const httpCode = data?.response?.code || 0;
@@ -423,6 +454,14 @@ export function createPlayerController({
 
       if (mpegts && mpegts.getFeatureList().mseLivePlayback) {
         let handledError = false;
+        const profile = state.bufferProfile || 'stable';
+        const tsStashBytes =
+          profile === 'max'
+            ? 2048 * 1024
+            : profile === 'fast'
+            ? 512 * 1024
+            : 1024 * 1024;
+
         mpegtsPlayer = mpegts.createPlayer(
           {
             type: 'mpegts',
@@ -432,11 +471,12 @@ export function createPlayerController({
           {
             enableWorker: true,
             enableStashBuffer: true,
-            stashInitialSize: isMobile ? 128 * 1024 : 384 * 1024,
+            stashInitialSize: tsStashBytes,
+            lazyLoad: false,
             liveBufferLatencyChasing: false,
             autoCleanupSourceBuffer: true,
-            autoCleanupMaxBackwardDuration: isMobile ? 20 : 60,
-            autoCleanupMinBackwardDuration: isMobile ? 10 : 30
+            autoCleanupMaxBackwardDuration: isMobile ? 25 : 45,
+            autoCleanupMinBackwardDuration: isMobile ? 12 : 20
           }
         );
 

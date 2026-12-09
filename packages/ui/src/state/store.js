@@ -16,6 +16,7 @@ export const state = {
   githubPollTimer: null,
   viewMode: 'grid', // 'grid' | 'epg'
   uiMode: localStorage.getItem('mahattv_ui_mode') || 'simple', // 'simple' | 'complete'
+  bufferProfile: localStorage.getItem('mahattv_buffer_profile') || 'stable', // 'fast' | 'stable' | 'max'
   sortBy: localStorage.getItem('mahattv_sort_by') || 'default',
   categorySort: localStorage.getItem('mahattv_cat_sort') || 'count', // 'count' | 'az'
   epgOffsetMinutes: -30,

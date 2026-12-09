@@ -139,6 +139,7 @@ export function queryDomElements() {
     modeCompleteCard: byId('modeCompleteCard'),
     cfgSmartHlsToggle: byId('cfgSmartHlsToggle'),
     cfgUseProxyToggle: byId('cfgUseProxyToggle'),
+    cfgBufferProfileSelect: byId('cfgBufferProfileSelect'),
     cfgCurrentStreamBox: byId('cfgCurrentStreamBox'),
     cfgCurrentStreamName: byId('cfgCurrentStreamName'),
     cfgRetryStreamBtn: byId('cfgRetryStreamBtn'),

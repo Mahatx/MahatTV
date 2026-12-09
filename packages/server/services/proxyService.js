@@ -2,6 +2,10 @@ const http = require('http');
 const https = require('https');
 const { URL } = require('url');
 
+// Pool de conexões Keep-Alive para acelerar o download sequencial de segmentos HLS (.ts) sem reconectar TCP/TLS a cada bloco
+const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 32, keepAliveMsecs: 15000 });
+const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 32, keepAliveMsecs: 15000 });
+
 /**
  * Proxy de Stream com suporte a:
  * 1. Reescrita de manifestos HLS (.m3u8) e segmentos (&segment=1)
@@ -48,7 +52,8 @@ function proxyRequest(originalUrlStr, req, res, options = {}) {
       return;
     }
 
-    const client = parsedUrl.protocol === 'https:' ? https : http;
+    const isHttps = parsedUrl.protocol === 'https:';
+    const client = isHttps ? https : http;
     const headers = {
       'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20',
       'Accept': '*/*',
@@ -64,7 +69,8 @@ function proxyRequest(originalUrlStr, req, res, options = {}) {
       {
         method: 'GET',
         headers,
-        timeout: 12000
+        agent: isContinuousTs ? false : (isHttps ? httpsAgent : httpAgent),
+        timeout: 15000
       },
       (proxyRes) => {
         proxyReq.setTimeout(0);

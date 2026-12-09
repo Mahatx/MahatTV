@@ -95,6 +95,13 @@ public class MainActivity extends BridgeActivity {
                     }
                     return "AJUSTAR";
                 }
+
+                @JavascriptInterface
+                public void setBufferProfile(String profile) {
+                    if (nativePlayer != null) {
+                        nativePlayer.setBufferProfile(profile);
+                    }
+                }
             }, "MahatNative");
         }
     }

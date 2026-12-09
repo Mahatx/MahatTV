@@ -54,6 +54,7 @@ export function createSettingsController({
     onToggleSidebar(false);
     if (els.cfgSmartHlsToggle && els.smartHlsToggle) els.cfgSmartHlsToggle.checked = els.smartHlsToggle.checked;
     if (els.cfgUseProxyToggle && els.useProxyToggle) els.cfgUseProxyToggle.checked = els.useProxyToggle.checked;
+    if (els.cfgBufferProfileSelect) els.cfgBufferProfileSelect.value = state.bufferProfile || 'stable';
     if (els.cfgEpgDedupeToggle) els.cfgEpgDedupeToggle.checked = state.epgDedupe;
     if (els.cfgEpgOnlyWithGuideToggle) els.cfgEpgOnlyWithGuideToggle.checked = state.epgOnlyWithGuide;
     syncSettingsCurrentStreamUI();
@@ -93,6 +94,20 @@ export function createSettingsController({
     if (els.cfgUseProxyToggle) {
       els.cfgUseProxyToggle.addEventListener('change', (e) => {
         if (els.useProxyToggle) els.useProxyToggle.checked = e.target.checked;
+        if (state.currentStream) onPlayChannel(state.currentStream);
+      });
+    }
+    if (els.cfgBufferProfileSelect) {
+      els.cfgBufferProfileSelect.value = state.bufferProfile || 'stable';
+      els.cfgBufferProfileSelect.addEventListener('change', (e) => {
+        const nextProfile = e.target.value || 'stable';
+        state.bufferProfile = nextProfile;
+        localStorage.setItem('mahattv_buffer_profile', nextProfile);
+        try {
+          window.MahatNative?.setBufferProfile?.(nextProfile);
+        } catch {
+          // Ignorar
+        }
         if (state.currentStream) onPlayChannel(state.currentStream);
       });
     }

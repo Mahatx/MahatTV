@@ -29,6 +29,7 @@ import androidx.media3.common.VideoSize;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
+import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
@@ -74,8 +75,18 @@ public class NativeExoPlayerManager {
     private boolean hasRenderedFrame = false;
     private boolean immersiveFullscreen = false;
     private int resizeModeIndex = 0; // 0 = FIT, 1 = ZOOM (preencher sem tarjas), 2 = FILL (esticar)
+    private String bufferProfile = "stable"; // "fast" | "stable" | "max"
     private int reconnectAttempts = 0;
     private float currentVolume = 1.0f;
+
+    private final Runnable delayedBufferingOverlay = new Runnable() {
+        @Override
+        public void run() {
+            if (active && exoPlayer != null && exoPlayer.getPlaybackState() == Player.STATE_BUFFERING) {
+                emitEvent("buffering", hasRenderedFrame ? "Estabilizando buffer..." : "Conectando ao canal...");
+            }
+        }
+    };
 
     private final Runnable startupWatchdog = new Runnable() {
         @Override
@@ -136,20 +147,58 @@ public class NativeExoPlayerManager {
         }
     }
 
+    private DefaultLoadControl buildLoadControlForProfile() {
+        int minBufferMs = 25000;
+        int maxBufferMs = 60000;
+        int playbackMs = 3500;
+        int rebufferMs = 6000;
+
+        if ("fast".equals(bufferProfile)) {
+            minBufferMs = 15000;
+            maxBufferMs = 35000;
+            playbackMs = 1800;
+            rebufferMs = 3500;
+        } else if ("max".equals(bufferProfile)) {
+            minBufferMs = 40000;
+            maxBufferMs = 90000;
+            playbackMs = 6000;
+            rebufferMs = 10000;
+        }
+
+        return new DefaultLoadControl.Builder()
+            .setBufferDurationsMs(minBufferMs, maxBufferMs, playbackMs, rebufferMs)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .setBackBuffer(10000, true)
+            .build();
+    }
+
+    public void setBufferProfile(String profile) {
+        final String clean = ("fast".equals(profile) || "max".equals(profile)) ? profile : "stable";
+        mainHandler.post(() -> {
+            if (clean.equals(bufferProfile)) return;
+            bufferProfile = clean;
+            // Libera instância atual para que o próximo play() recrie o ExoPlayer com o novo LoadControl
+            if (exoPlayer != null) {
+                exoPlayer.release();
+                exoPlayer = null;
+            }
+        });
+    }
+
     private void ensurePlayer() {
         if (exoPlayer != null) return;
 
-        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                12000, // minBufferMs
-                30000, // maxBufferMs
-                1000,  // bufferForPlaybackMs (início rápido ~1s)
-                2500   // bufferForPlaybackAfterRebufferMs
-            )
+        DefaultLoadControl loadControl = buildLoadControlForProfile();
+
+        // Impede o ExoPlayer de acelerar demais e devorar o próprio colchão de buffer em canais ao vivo
+        DefaultLivePlaybackSpeedControl liveSpeedControl = new DefaultLivePlaybackSpeedControl.Builder()
+            .setFallbackMinPlaybackSpeed(0.98f)
+            .setFallbackMaxPlaybackSpeed(1.01f)
             .build();
 
         exoPlayer = new ExoPlayer.Builder(activity)
             .setLoadControl(loadControl)
+            .setLivePlaybackSpeedControl(liveSpeedControl)
             .build();
 
         exoPlayer.setVideoTextureView(textureView);
@@ -177,8 +226,15 @@ public class NativeExoPlayerManager {
             public void onPlaybackStateChanged(int playbackState) {
                 if (!active) return;
                 if (playbackState == Player.STATE_BUFFERING) {
-                    emitEvent("buffering", hasRenderedFrame ? "Carregando buffer..." : "Conectando ao canal...");
+                    mainHandler.removeCallbacks(delayedBufferingOverlay);
+                    if (!hasRenderedFrame) {
+                        emitEvent("buffering", "Conectando ao canal...");
+                    } else {
+                        // Aguarda 800ms antes de mostrar spinner para ignorar micro-oscilações invisíveis
+                        mainHandler.postDelayed(delayedBufferingOverlay, 800);
+                    }
                 } else if (playbackState == Player.STATE_READY) {
+                    mainHandler.removeCallbacks(delayedBufferingOverlay);
                     hasRenderedFrame = true;
                     reconnectAttempts = 0;
                     cancelWatchdog();
@@ -188,10 +244,11 @@ public class NativeExoPlayerManager {
                         emitEvent("paused", "");
                     }
                 } else if (playbackState == Player.STATE_ENDED) {
+                    mainHandler.removeCallbacks(delayedBufferingOverlay);
                     // Em canais ao vivo .ts, servidor pode encerrar a conexão após alguns segundos: reconecta suavemente
-                    if (reconnectAttempts < 4 && !currentOriginalUrl.isEmpty()) {
+                    if (reconnectAttempts < 6 && !currentOriginalUrl.isEmpty()) {
                         reconnectAttempts++;
-                        emitEvent("buffering", "Reconectando transmissão (" + reconnectAttempts + "/4)...");
+                        emitEvent("buffering", "Reconectando transmissão (" + reconnectAttempts + "/6)...");
                         mainHandler.postDelayed(() -> {
                             if (active) {
                                 startMediaSource(usingHls ? currentHlsUrl : currentOriginalUrl, usingHls);
@@ -288,15 +345,27 @@ public class NativeExoPlayerManager {
             .setUserAgent(VLC_UA)
             .setAllowCrossProtocolRedirects(true)
             .setKeepPostFor302Redirects(true)
-            .setConnectTimeoutMs(9000)
-            .setReadTimeoutMs(14000);
+            .setConnectTimeoutMs(10000)
+            .setReadTimeoutMs(18000);
     }
 
     private void startMediaSource(String url, boolean asHls) {
         if (exoPlayer == null || url == null || url.isEmpty()) return;
 
         DefaultHttpDataSource.Factory httpFactory = buildHttpFactory();
-        MediaItem mediaItem = MediaItem.fromUri(Uri.parse(url));
+        long targetOffsetMs = "max".equals(bufferProfile) ? 18000L : ("fast".equals(bufferProfile) ? 6000L : 12000L);
+        MediaItem mediaItem = new MediaItem.Builder()
+            .setUri(Uri.parse(url))
+            .setLiveConfiguration(
+                new MediaItem.LiveConfiguration.Builder()
+                    .setTargetOffsetMs(targetOffsetMs)
+                    .setMinOffsetMs(Math.max(4000L, targetOffsetMs / 2))
+                    .setMaxOffsetMs(targetOffsetMs * 3)
+                    .setMinPlaybackSpeed(0.98f)
+                    .setMaxPlaybackSpeed(1.01f)
+                    .build()
+            )
+            .build();
         MediaSource source;
 
         if (asHls || isM3u8Url(url)) {

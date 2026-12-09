@@ -659,6 +659,18 @@
               </div>
               <input type="checkbox" id="cfgUseProxyToggle" checked />
             </label>
+
+            <div class="settings-row-toggle">
+              <div>
+                <div class="settings-row-label">🛡️ Tamanho do Buffer (Anti-Buffering)</div>
+                <div class="settings-row-hint">Buffer maior evita paradas durante a transmissão em servidores IPTV instáveis.</div>
+              </div>
+              <select id="cfgBufferProfileSelect" class="select-input" style="max-width: 210px;">
+                <option value="fast">⚡ Rápido (menor atraso)</option>
+                <option value="stable" selected>🛡️ Estável (Recomendado)</option>
+                <option value="max">🐘 Máximo (Zero Paradas)</option>
+              </select>
+            </div>
           </div>
 
           <!-- Ações rápidas para o canal atualmente em reprodução -->
