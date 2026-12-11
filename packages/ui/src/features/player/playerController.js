@@ -331,15 +331,16 @@ export function createPlayerController({
 
       if (Hls && Hls.isSupported()) {
         let mediaRecoverAttempts = 0;
+        let networkRecoverAttempts = 0;
         let fallbackTriggered = false;
 
         const profile = state.bufferProfile || 'stable';
         const hlsProfileCfg =
           profile === 'max'
-            ? { back: 45, maxBuf: 90, maxMaxBuf: 180, liveSync: 6, liveMaxLat: 14 }
+            ? { back: 45, maxBuf: 95, maxMaxBuf: 190, liveSync: 5, liveMaxLat: 14 }
             : profile === 'fast'
             ? { back: 15, maxBuf: 30, maxMaxBuf: 60, liveSync: 2.5, liveMaxLat: 6 }
-            : { back: 30, maxBuf: 60, maxMaxBuf: 120, liveSync: 4, liveMaxLat: 10 };
+            : { back: 30, maxBuf: 65, maxMaxBuf: 130, liveSync: 4, liveMaxLat: 11 };
 
         hlsPlayer = new Hls({
           enableWorker: true,
@@ -347,21 +348,22 @@ export function createPlayerController({
           backBufferLength: hlsProfileCfg.back,
           maxBufferLength: hlsProfileCfg.maxBuf,
           maxMaxBufferLength: hlsProfileCfg.maxMaxBuf,
-          maxBufferSize: 120 * 1000 * 1000,
-          maxBufferHole: 1.5,
+          maxBufferSize: 140 * 1000 * 1000,
+          maxBufferHole: 1.8,
           highBufferWatchdogPeriod: 3,
           nudgeOffset: 0.25,
-          nudgeMaxRetry: 8,
+          nudgeMaxRetry: 10,
           liveSyncDurationCount: hlsProfileCfg.liveSync,
           liveMaxLatencyDurationCount: hlsProfileCfg.liveMaxLat,
           maxLiveSyncPlaybackRate: 1.01,
-          manifestLoadingTimeOut: isMobile ? 9000 : 14000,
-          levelLoadingTimeOut: isMobile ? 9000 : 14000,
-          fragLoadingTimeOut: isMobile ? 14000 : 20000,
-          manifestLoadingMaxRetry: isMobile ? 2 : 5,
-          levelLoadingMaxRetry: isMobile ? 2 : 5,
-          fragLoadingMaxRetry: 6,
-          fragLoadingRetryDelay: 800
+          manifestLoadingTimeOut: 18000,
+          levelLoadingTimeOut: 18000,
+          fragLoadingTimeOut: 35000,
+          manifestLoadingMaxRetry: 5,
+          levelLoadingMaxRetry: 5,
+          fragLoadingMaxRetry: 8,
+          fragLoadingRetryDelay: 1000,
+          fragLoadingMaxRetryTimeout: 12000
         });
 
         hlsPlayer.loadSource(proxiedHlsUrl);
@@ -369,6 +371,10 @@ export function createPlayerController({
 
         hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => {
           els.videoPlayer.play().catch(() => {});
+        });
+
+        hlsPlayer.on(Hls.Events.FRAG_LOADED, () => {
+          networkRecoverAttempts = 0;
         });
 
         hlsPlayer.on(Hls.Events.ERROR, (_, data) => {
@@ -416,8 +422,21 @@ export function createPlayerController({
           }
 
           if (data.fatal) {
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR && markedOnline && networkRecoverAttempts < 3) {
+              networkRecoverAttempts++;
+              const delayMs = networkRecoverAttempts === 1 ? 800 : networkRecoverAttempts === 2 ? 1500 : 2500;
+              els.playerStatusText.textContent = `Servidor oscilou, reconectando (${networkRecoverAttempts}/3)...`;
+              els.playerOverlay.classList.remove('hidden');
+              clearTimeout(autoReconnectTimer);
+              autoReconnectTimer = setTimeout(() => {
+                if (hlsPlayer && state.currentStream && state.currentStream.url === item.url) {
+                  hlsPlayer.startLoad();
+                }
+              }, delayMs);
+              return;
+            }
             if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-              if (mediaRecoverAttempts < 1) {
+              if (mediaRecoverAttempts < 2) {
                 mediaRecoverAttempts++;
                 hlsPlayer.recoverMediaError();
                 return;

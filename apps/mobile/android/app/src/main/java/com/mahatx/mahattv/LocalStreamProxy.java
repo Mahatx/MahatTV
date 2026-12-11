@@ -20,6 +20,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -41,6 +42,18 @@ public class LocalStreamProxy {
     private static final Pattern URI_ATTR_PATTERN = Pattern.compile("URI=\"([^\"]+)\"");
     private static final byte[] CRLF = new byte[]{'\r', '\n'};
     private static final byte[] CHUNK_EOF = new byte[]{'0', '\r', '\n', '\r', '\n'};
+    private static final long M3U8_REDIRECT_TTL_MS = 3 * 60 * 1000L;
+
+    private static class CachedRedirect {
+        final String finalUrl;
+        final long expiresAt;
+        CachedRedirect(String finalUrl, long expiresAt) {
+            this.finalUrl = finalUrl;
+            this.expiresAt = expiresAt;
+        }
+    }
+
+    private final ConcurrentHashMap<String, CachedRedirect> m3u8RedirectCache = new ConcurrentHashMap<>();
 
     private volatile boolean running = false;
     private ServerSocket serverSocket;
@@ -199,11 +212,37 @@ public class LocalStreamProxy {
         try {
             while (running) {
                 HttpURLConnection conn = null;
+                boolean usedCachedRedirect = false;
                 try {
-                    UpstreamResult up = openUpstreamWithRedirects(originalUrl, method, isContinuous, rangeHeader);
+                    String connectUrl = originalUrl;
+                    if (!isContinuous && !isSegment && !gunzip) {
+                        CachedRedirect cached = m3u8RedirectCache.get(originalUrl);
+                        if (cached != null) {
+                            if (System.currentTimeMillis() <= cached.expiresAt) {
+                                connectUrl = cached.finalUrl;
+                                usedCachedRedirect = true;
+                            } else {
+                                m3u8RedirectCache.remove(originalUrl);
+                            }
+                        }
+                    }
+
+                    UpstreamResult up = openUpstreamWithRedirects(connectUrl, method, isContinuous, isSegment, rangeHeader);
                     conn = up.connection;
                     int status = conn.getResponseCode();
                     String finalUrl = up.finalUrl;
+
+                    if (usedCachedRedirect && status >= 400) {
+                        m3u8RedirectCache.remove(originalUrl);
+                        conn.disconnect();
+                        conn = null;
+                        usedCachedRedirect = false;
+                        up = openUpstreamWithRedirects(originalUrl, method, isContinuous, isSegment, rangeHeader);
+                        conn = up.connection;
+                        status = conn.getResponseCode();
+                        finalUrl = up.finalUrl;
+                    }
+
                     String contentType = conn.getContentType() != null ? conn.getContentType() : "";
                     String lowerCt = contentType.toLowerCase();
                     String lowerPath = stripQuery(finalUrl).toLowerCase();
@@ -223,6 +262,10 @@ public class LocalStreamProxy {
                     );
 
                     if (isM3u8 && status == 200) {
+                        if (!finalUrl.equals(originalUrl)) {
+                            if (m3u8RedirectCache.size() > 150) m3u8RedirectCache.clear();
+                            m3u8RedirectCache.put(originalUrl, new CachedRedirect(finalUrl, System.currentTimeMillis() + M3U8_REDIRECT_TTL_MS));
+                        }
                         String playlistText = readTextLimited(conn.getInputStream(), 4 * 1024 * 1024);
                         String rewritten = rewriteM3u8(playlistText, finalUrl);
                         byte[] outBytes = rewritten.getBytes(StandardCharsets.UTF_8);
@@ -327,6 +370,10 @@ public class LocalStreamProxy {
                         return;
                     }
                 } catch (IOException ioe) {
+                    if (usedCachedRedirect && !headersSent) {
+                        m3u8RedirectCache.remove(originalUrl);
+                        continue;
+                    }
                     if (!headersSent) {
                         byte[] err = ("{\"error\":\"Falha upstream\"}").getBytes(StandardCharsets.UTF_8);
                         try {
@@ -392,6 +439,7 @@ public class LocalStreamProxy {
         String startUrl,
         String method,
         boolean isContinuous,
+        boolean isSegment,
         String rangeHeader
     ) throws IOException {
         String current = startUrl;
@@ -400,8 +448,8 @@ public class LocalStreamProxy {
             HttpURLConnection conn = (HttpURLConnection) u.openConnection();
             conn.setInstanceFollowRedirects(false);
             conn.setRequestMethod("HEAD".equals(method) ? "HEAD" : "GET");
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(15000);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(isSegment ? 35000 : 25000);
             conn.setRequestProperty("User-Agent", VLC_UA);
             conn.setRequestProperty("Accept", "*/*");
             conn.setRequestProperty("Connection", "keep-alive");

@@ -35,6 +35,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -148,21 +149,21 @@ public class NativeExoPlayerManager {
     }
 
     private DefaultLoadControl buildLoadControlForProfile() {
-        int minBufferMs = 25000;
-        int maxBufferMs = 60000;
+        int minBufferMs = 30000;
+        int maxBufferMs = 75000;
         int playbackMs = 3500;
-        int rebufferMs = 6000;
+        int rebufferMs = 6500;
 
         if ("fast".equals(bufferProfile)) {
-            minBufferMs = 15000;
-            maxBufferMs = 35000;
+            minBufferMs = 16000;
+            maxBufferMs = 40000;
             playbackMs = 1800;
             rebufferMs = 3500;
         } else if ("max".equals(bufferProfile)) {
-            minBufferMs = 40000;
-            maxBufferMs = 90000;
-            playbackMs = 6000;
-            rebufferMs = 10000;
+            minBufferMs = 45000;
+            maxBufferMs = 105000;
+            playbackMs = 5500;
+            rebufferMs = 9500;
         }
 
         return new DefaultLoadControl.Builder()
@@ -298,22 +299,39 @@ public class NativeExoPlayerManager {
                     return;
                 }
 
-                // Erro HTTP definitivo (403/404/410/502/503) — não fica em loop
+                // Erro transitório de servidor (502/503/504) durante reprodução ativa: tenta até 3 reconexões suaves
+                boolean isTransientGatewayError = (httpCode == 502 || httpCode == 503 || httpCode == 504 || httpCode == 408);
+                if (isTransientGatewayError && hasRenderedFrame && reconnectAttempts < 3 && !currentOriginalUrl.isEmpty()) {
+                    reconnectAttempts++;
+                    long retryDelayMs = reconnectAttempts == 1 ? 800L : (reconnectAttempts == 2 ? 1500L : 2500L);
+                    emitEvent("buffering", "Servidor oscilou (HTTP " + httpCode + "), reconectando (" + reconnectAttempts + "/3)...");
+                    mainHandler.postDelayed(() -> {
+                        if (active) {
+                            startMediaSource(usingHls ? currentHlsUrl : currentOriginalUrl, usingHls);
+                            scheduleWatchdog(14000);
+                        }
+                    }, retryDelayMs);
+                    return;
+                }
+
+                // Erro HTTP definitivo (401/403/404/410 ou falha inicial 5xx) — não fica em loop
                 if (httpCode >= 400 && httpCode < 600) {
                     emitEvent("error", "Servidor do canal recusou a conexão (HTTP " + httpCode + "). Tente o próximo canal.");
                     return;
                 }
 
-                // Erro transitório de rede: tenta 1 reconexão rápida
-                if (reconnectAttempts < 1 && !currentOriginalUrl.isEmpty()) {
+                // Erro transitório de rede / timeout: até 3 reconexões suaves se já estava tocando (ou 1 na abertura)
+                int maxNetRetries = hasRenderedFrame ? 3 : 1;
+                if (reconnectAttempts < maxNetRetries && !currentOriginalUrl.isEmpty()) {
                     reconnectAttempts++;
-                    emitEvent("buffering", "Reconectando canal...");
+                    long retryDelayMs = reconnectAttempts == 1 ? 700L : (reconnectAttempts == 2 ? 1400L : 2400L);
+                    emitEvent("buffering", "Reconectando canal (" + reconnectAttempts + "/" + maxNetRetries + ")...");
                     mainHandler.postDelayed(() -> {
                         if (active) {
                             startMediaSource(usingHls ? currentHlsUrl : currentOriginalUrl, usingHls);
-                            scheduleWatchdog(10000);
+                            scheduleWatchdog(14000);
                         }
-                    }, 700);
+                    }, retryDelayMs);
                 } else {
                     emitEvent("error", "Não foi possível abrir este canal (" + error.getErrorCodeName() + ").");
                 }
@@ -345,21 +363,22 @@ public class NativeExoPlayerManager {
             .setUserAgent(VLC_UA)
             .setAllowCrossProtocolRedirects(true)
             .setKeepPostFor302Redirects(true)
-            .setConnectTimeoutMs(10000)
-            .setReadTimeoutMs(18000);
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(35000);
     }
 
     private void startMediaSource(String url, boolean asHls) {
         if (exoPlayer == null || url == null || url.isEmpty()) return;
 
         DefaultHttpDataSource.Factory httpFactory = buildHttpFactory();
-        long targetOffsetMs = "max".equals(bufferProfile) ? 18000L : ("fast".equals(bufferProfile) ? 6000L : 12000L);
+        DefaultLoadErrorHandlingPolicy errorPolicy = new DefaultLoadErrorHandlingPolicy(5);
+        long targetOffsetMs = "max".equals(bufferProfile) ? 34000L : ("fast".equals(bufferProfile) ? 10000L : 24000L);
         MediaItem mediaItem = new MediaItem.Builder()
             .setUri(Uri.parse(url))
             .setLiveConfiguration(
                 new MediaItem.LiveConfiguration.Builder()
                     .setTargetOffsetMs(targetOffsetMs)
-                    .setMinOffsetMs(Math.max(4000L, targetOffsetMs / 2))
+                    .setMinOffsetMs(Math.max(5000L, targetOffsetMs / 2))
                     .setMaxOffsetMs(targetOffsetMs * 3)
                     .setMinPlaybackSpeed(0.98f)
                     .setMaxPlaybackSpeed(1.01f)
@@ -370,6 +389,7 @@ public class NativeExoPlayerManager {
 
         if (asHls || isM3u8Url(url)) {
             source = new HlsMediaSource.Factory(httpFactory)
+                .setLoadErrorHandlingPolicy(errorPolicy)
                 .setAllowChunklessPreparation(true)
                 .createMediaSource(mediaItem);
             emitEvent("mode", "AO VIVO • EXOPLAYER HLS");
@@ -380,6 +400,7 @@ public class NativeExoPlayerManager {
                     DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
                 );
             source = new ProgressiveMediaSource.Factory(httpFactory, extractorsFactory)
+                .setLoadErrorHandlingPolicy(errorPolicy)
                 .createMediaSource(mediaItem);
             emitEvent("mode", "AO VIVO • EXOPLAYER TS");
         }

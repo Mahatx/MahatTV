@@ -6,9 +6,35 @@ const { URL } = require('url');
 const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 32, keepAliveMsecs: 15000 });
 const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 32, keepAliveMsecs: 15000 });
 
+// Cache de redirects 302 para manifestos HLS (.m3u8): evita re-autenticação lenta (1.5s-3s) e 502 a cada refresh da playlist
+const m3u8RedirectCache = new Map();
+const M3U8_REDIRECT_TTL_MS = 3 * 60 * 1000;
+
+function getCachedRedirect(urlStr) {
+  const entry = m3u8RedirectCache.get(urlStr);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    m3u8RedirectCache.delete(urlStr);
+    return null;
+  }
+  return entry.finalUrl;
+}
+
+function setCachedRedirect(originalUrlStr, finalUrlStr) {
+  if (!originalUrlStr || !finalUrlStr || originalUrlStr === finalUrlStr) return;
+  if (m3u8RedirectCache.size > 200) {
+    const oldestKey = m3u8RedirectCache.keys().next().value;
+    if (oldestKey) m3u8RedirectCache.delete(oldestKey);
+  }
+  m3u8RedirectCache.set(originalUrlStr, {
+    finalUrl: finalUrlStr,
+    expiresAt: Date.now() + M3U8_REDIRECT_TTL_MS
+  });
+}
+
 /**
  * Proxy de Stream com suporte a:
- * 1. Reescrita de manifestos HLS (.m3u8) e segmentos (&segment=1)
+ * 1. Reescrita de manifestos HLS (.m3u8), cache de redirect 302 e segmentos (&segment=1)
  * 2. Modo Contínuo Auto-Reconexão (&continuous=1) para streams .ts ao vivo
  */
 function proxyRequest(originalUrlStr, req, res, options = {}) {
@@ -26,7 +52,7 @@ function proxyRequest(originalUrlStr, req, res, options = {}) {
     }
   });
 
-  function connectUpstream(targetUrlStr, redirectCount = 0) {
+  function connectUpstream(targetUrlStr, redirectCount = 0, usedCachedRedirect = false) {
     if (clientClosed) return;
 
     if (redirectCount > 6) {
@@ -70,7 +96,7 @@ function proxyRequest(originalUrlStr, req, res, options = {}) {
         method: 'GET',
         headers,
         agent: isContinuousTs ? false : (isHttps ? httpsAgent : httpAgent),
-        timeout: 15000
+        timeout: isSegment ? 35000 : 25000
       },
       (proxyRes) => {
         proxyReq.setTimeout(0);
@@ -78,7 +104,7 @@ function proxyRequest(originalUrlStr, req, res, options = {}) {
         if ([301, 302, 303, 307, 308].includes(proxyRes.statusCode) && proxyRes.headers.location) {
           const nextUrl = new URL(proxyRes.headers.location, parsedUrl).toString();
           proxyRes.resume();
-          return connectUpstream(nextUrl, redirectCount + 1);
+          return connectUpstream(nextUrl, redirectCount + 1, usedCachedRedirect);
         }
 
         const contentType = (proxyRes.headers['content-type'] || '').toLowerCase();
@@ -89,7 +115,17 @@ function proxyRequest(originalUrlStr, req, res, options = {}) {
             contentType.includes('mpegurl') ||
             contentType.includes('x-mpegurl'));
 
+        // Se o redirect em cache expirou (4xx/5xx), invalida o cache e reautentica na URL original
+        if (usedCachedRedirect && proxyRes.statusCode && proxyRes.statusCode >= 400) {
+          m3u8RedirectCache.delete(originalUrlStr);
+          proxyRes.resume();
+          return connectUpstream(originalUrlStr, 0, false);
+        }
+
         if (isM3u8 && proxyRes.statusCode === 200) {
+          if (targetUrlStr !== originalUrlStr) {
+            setCachedRedirect(originalUrlStr, targetUrlStr);
+          }
           let body = '';
           proxyRes.setEncoding('utf8');
           proxyRes.on('data', (chunk) => {
@@ -132,7 +168,7 @@ function proxyRequest(originalUrlStr, req, res, options = {}) {
           } else if (isContinuousTs && !clientClosed && reconnectAttempts < 50) {
             reconnectAttempts++;
             proxyRes.resume();
-            setTimeout(() => connectUpstream(originalUrlStr, 0), 300);
+            setTimeout(() => connectUpstream(originalUrlStr, 0, false), 300);
           } else {
             res.end();
           }
@@ -189,7 +225,7 @@ function proxyRequest(originalUrlStr, req, res, options = {}) {
             else reconnectAttempts++;
 
             if (reconnectAttempts < 80) {
-              setTimeout(() => connectUpstream(originalUrlStr, 0), 80);
+              setTimeout(() => connectUpstream(originalUrlStr, 0, false), 80);
             } else {
               res.end();
             }
@@ -199,7 +235,7 @@ function proxyRequest(originalUrlStr, req, res, options = {}) {
             if (clientClosed) return;
             reconnectAttempts++;
             if (reconnectAttempts < 80) {
-              setTimeout(() => connectUpstream(originalUrlStr, 0), 250);
+              setTimeout(() => connectUpstream(originalUrlStr, 0, false), 250);
             } else {
               res.end();
             }
@@ -218,9 +254,14 @@ function proxyRequest(originalUrlStr, req, res, options = {}) {
 
     proxyReq.on('error', (err) => {
       if (clientClosed) return;
+      if (usedCachedRedirect && !headersSentToClient) {
+        m3u8RedirectCache.delete(originalUrlStr);
+        connectUpstream(originalUrlStr, 0, false);
+        return;
+      }
       if (isContinuousTs && headersSentToClient && reconnectAttempts < 50) {
         reconnectAttempts++;
-        setTimeout(() => connectUpstream(originalUrlStr, 0), 300);
+        setTimeout(() => connectUpstream(originalUrlStr, 0, false), 300);
         return;
       }
       if (!headersSentToClient && !res.headersSent) {
@@ -237,7 +278,12 @@ function proxyRequest(originalUrlStr, req, res, options = {}) {
     proxyReq.end();
   }
 
-  connectUpstream(originalUrlStr, 0);
+  const cachedFinal = !isSegment && !isContinuousTs ? getCachedRedirect(originalUrlStr) : null;
+  if (cachedFinal) {
+    connectUpstream(cachedFinal, 0, true);
+  } else {
+    connectUpstream(originalUrlStr, 0, false);
+  }
 }
 
 module.exports = {
