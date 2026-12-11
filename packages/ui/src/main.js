@@ -122,6 +122,36 @@ document.addEventListener('DOMContentLoaded', async () => {
   tvMode.bindEvents();
   settings.bindEvents();
 
+  // UX Mobile: oculta a barra inferior enquanto o teclado virtual está aberto e fecha o teclado no "Buscar"
+  const syncKeyboardState = (open) => {
+    if (window.innerWidth <= 960) {
+      document.body.classList.toggle('keyboard-open', open);
+    } else {
+      document.body.classList.remove('keyboard-open');
+    }
+  };
+  document.addEventListener('focusin', (e) => {
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'range') {
+      syncKeyboardState(true);
+    }
+  });
+  document.addEventListener('focusout', () => {
+    setTimeout(() => {
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag !== 'INPUT' || document.activeElement?.type === 'checkbox') {
+        syncKeyboardState(false);
+      }
+    }, 120);
+  });
+  if (els.searchInput) {
+    els.searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && window.innerWidth <= 960) {
+        els.searchInput.blur();
+      }
+    });
+  }
+
   // Integração nativa Mobile (StatusBar + botão Voltar do Android)
   platformBridge.initNativeMobile({
     onBackButton: () => {

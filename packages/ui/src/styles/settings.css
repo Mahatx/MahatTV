@@ -373,22 +373,49 @@ body.platform-mobile-native .mobile-bottom-nav {
   bottom: max(10px, env(safe-area-inset-bottom));
 }
 
-body.platform-mobile-native.ui-simple.tv-active .tv-top-hud {
+body.platform-mobile-native.ui-simple.tv-active .tv-top-hud,
+body.platform-mobile-native.native-exo-active.tv-active .tv-top-hud {
   padding-top: max(14px, env(safe-area-inset-top));
 }
 
-body.platform-mobile-native.ui-simple.tv-active .custom-video-controls {
+body.platform-mobile-native.ui-simple.tv-active .custom-video-controls,
+body.platform-mobile-native.native-exo-active.tv-active .custom-video-controls {
   bottom: max(14px, env(safe-area-inset-bottom));
 }
 
 @media (max-width: 600px) {
+  .settings-backdrop {
+    padding: max(10px, env(safe-area-inset-top)) 8px max(10px, env(safe-area-inset-bottom));
+  }
+
   .mode-cards-grid,
   .settings-tools-grid {
     grid-template-columns: 1fr;
   }
 
   .settings-modal {
-    max-height: 92vh;
+    max-height: 92dvh;
+    border-radius: 22px;
+  }
+
+  .settings-modal-header {
+    padding: 14px 16px;
+  }
+
+  .settings-modal-body {
+    padding: 14px 16px 18px;
+    gap: 16px;
+  }
+
+  .settings-row-stack-mobile {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .settings-row-stack-mobile .select-input {
+    max-width: 100% !important;
+    width: 100%;
   }
 }
 

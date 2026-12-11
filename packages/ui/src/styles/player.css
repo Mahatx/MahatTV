@@ -209,6 +209,20 @@
     right: 8px;
     bottom: 8px;
     padding: 7px 10px;
+    gap: 6px;
+  }
+  .controls-left,
+  .controls-right {
+    gap: 6px;
+  }
+  .ctrl-icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+  .ctrl-live-badge {
+    padding: 6px 10px;
+    font-size: 11px;
+    gap: 6px;
   }
 }
 

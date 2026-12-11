@@ -512,7 +512,7 @@ body.ui-simple.tv-active.tv-overlay-open #browseWorkspace {
   }
 
   body.ui-simple.tv-active.tv-overlay-open .tv-overlay-header {
-    top: 8px;
+    top: max(8px, env(safe-area-inset-top));
     left: 8px;
     right: 8px;
     height: 52px;
@@ -520,8 +520,8 @@ body.ui-simple.tv-active.tv-overlay-open #browseWorkspace {
   }
 
   body.ui-simple.tv-active.tv-overlay-open #browseWorkspace {
-    top: 68px;
-    bottom: 8px;
+    top: calc(max(8px, env(safe-area-inset-top)) + 60px);
+    bottom: max(8px, env(safe-area-inset-bottom));
     left: 8px;
     right: 8px;
     padding: 10px;
@@ -666,9 +666,9 @@ body.native-exo-active.tv-active.tv-overlay-open .tv-overlay-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   position: fixed;
-  top: 8px;
+  top: max(8px, env(safe-area-inset-top));
   left: 8px;
   right: 8px;
   height: 52px;
@@ -682,10 +682,10 @@ body.native-exo-active.tv-active.tv-overlay-open .tv-overlay-header {
 body.native-exo-active.tv-active.tv-overlay-open #browseWorkspace {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   position: fixed;
-  top: 68px;
-  bottom: 8px;
+  top: calc(max(8px, env(safe-area-inset-top)) + 60px);
+  bottom: max(8px, env(safe-area-inset-bottom));
   left: 8px;
   right: 8px;
   z-index: 100;
@@ -694,6 +694,27 @@ body.native-exo-active.tv-active.tv-overlay-open #browseWorkspace {
   border-radius: 20px;
   background: rgba(10, 15, 29, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+@media (max-width: 560px) {
+  .tv-overlay-brand-img {
+    width: 28px;
+    height: 28px;
+  }
+
+  .tv-overlay-title {
+    font-size: 13px;
+  }
+
+  .tv-overlay-now {
+    font-size: 10.5px;
+  }
+
+  .tv-return-btn {
+    padding: 7px 11px !important;
+    font-size: 11.5px !important;
+    white-space: nowrap;
+  }
 }
 
 body.native-exo-active.tv-active.tv-overlay-open .sidebar {

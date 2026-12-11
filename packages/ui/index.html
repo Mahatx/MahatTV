@@ -357,6 +357,11 @@
             </svg>
           </button>
 
+          <div class="mobile-topbar-brand" aria-hidden="true">
+            <img src="logo.png" alt="MahatTV" class="mobile-brand-img" />
+            <span class="mobile-brand-name">MahatTV</span>
+          </div>
+
           <div class="search-wrapper">
             <svg class="search-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8"></circle>
@@ -365,27 +370,33 @@
             <input
               type="text"
               id="searchInput"
+              enterkeyhint="search"
+              autocomplete="off"
+              autocorrect="off"
+              spellcheck="false"
               placeholder="Buscar canal, categoria ou programação..."
             />
             <button id="clearSearchBtn" class="clear-btn hidden" title="Limpar busca">✕</button>
           </div>
 
-          <button id="topEpgBtn" class="icon-circle-btn" title="Guia de Programação (EPG) da Categoria">
-            📅
-          </button>
+          <div class="topbar-actions">
+            <button id="topEpgBtn" class="icon-circle-btn" title="Guia de Programação (EPG) da Categoria">
+              📅
+            </button>
 
-          <button id="topGithubBtn" class="icon-circle-btn complete-only" title="Sincronizar Listas com GitHub (Ramys/Iptv-Brasil-2026)">
-            🔄
-          </button>
+            <button id="topGithubBtn" class="icon-circle-btn complete-only" title="Sincronizar Listas com GitHub (Ramys/Iptv-Brasil-2026)">
+              🔄
+            </button>
 
-          <button id="topScannerBtn" class="icon-circle-btn accent-glow complete-only" title="Abrir Verificador de Canais">
-            ⚡
-          </button>
+            <button id="topScannerBtn" class="icon-circle-btn accent-glow complete-only" title="Abrir Verificador de Canais">
+              ⚡
+            </button>
 
-          <button id="openSettingsBtn" class="icon-circle-btn settings-trigger-btn" title="Configurações (Modo Simples / Completo, Player, EPG e Ferramentas)">
-            ⚙️
-            <span id="settingsUpdateDot" class="settings-notify-dot hidden" title="Atualização de listas disponível"></span>
-          </button>
+            <button id="openSettingsBtn" class="icon-circle-btn settings-trigger-btn" title="Configurações (Modo Simples / Completo, Player, EPG e Ferramentas)">
+              ⚙️
+              <span id="settingsUpdateDot" class="settings-notify-dot hidden" title="Atualização de listas disponível"></span>
+            </button>
+          </div>
         </div>
 
         <div class="filter-chips">
@@ -541,7 +552,7 @@
             </button>
             <button id="viewModeEpgBtn" class="view-mode-btn" role="tab" aria-selected="false">
               <span>📅</span>
-              <span>Guia de Programação</span>
+              <span>Guia<span class="hide-on-xs"> de Programação</span></span>
             </button>
           </div>
           <div id="paginationControls" class="pagination">
@@ -677,7 +688,7 @@
               <input type="checkbox" id="cfgUseProxyToggle" checked />
             </label>
 
-            <div class="settings-row-toggle">
+            <div class="settings-row-toggle settings-row-stack-mobile">
               <div>
                 <div class="settings-row-label">🛡️ Tamanho do Buffer (Anti-Buffering)</div>
                 <div class="settings-row-hint">Buffer maior evita paradas durante a transmissão em servidores IPTV instáveis.</div>
