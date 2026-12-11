@@ -15,6 +15,8 @@ import { createEpgController } from './features/epg/epgController.js';
 import { createCatalogController } from './features/catalog/catalogController.js';
 import { createTvModeController } from './features/tvMode/tvModeController.js';
 import { createSettingsController } from './features/settings/settingsController.js';
+import { createVodDetailController } from './features/vod/vodDetailController.js';
+import { watchHistoryService } from './services/watchHistoryService.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
   const els = queryDomElements();
@@ -36,6 +38,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let catalog;
   let tvMode;
   let settings;
+  let vodDetail;
 
   scanner = createScannerController({
     state,
@@ -79,12 +82,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     onFetchItems: () => catalog.fetchItems()
   });
 
+  vodDetail = createVodDetailController({
+    state,
+    els,
+    onPlayVod: (item, opts) => player.playStream(item, opts),
+    onToggleFavorite: (item) => catalog.toggleFavorite(item)
+  });
+
   catalog = createCatalogController({
     state,
     els,
     onScannerUpdate: (st) => scanner.updateScannerUI(st),
     onPlayChannel: (ch) => player.playStream(ch),
-    onFetchEpgGuide: () => epg.fetchEpgGuide()
+    onOpenVodMovie: (movie) => vodDetail.openMovie(movie),
+    onOpenVodSeries: (series) => vodDetail.openSeries(series),
+    onFetchEpgGuide: () => epg.fetchEpgGuide(),
+    onExitEpgMode: () => epg.setViewMode('grid')
   });
 
   tvMode = createTvModeController({
@@ -121,6 +134,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   epg.bindEvents();
   tvMode.bindEvents();
   settings.bindEvents();
+  vodDetail.bindEvents();
 
   // UX Mobile: oculta a barra inferior enquanto o teclado virtual está aberto e fecha o teclado no "Buscar"
   const syncKeyboardState = (open) => {
@@ -155,6 +169,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Integração nativa Mobile (StatusBar + botão Voltar do Android)
   platformBridge.initNativeMobile({
     onBackButton: () => {
+      if (vodDetail && vodDetail.isOpen()) {
+        vodDetail.closeModal();
+        return true;
+      }
       if (els.settingsModalBackdrop && !els.settingsModalBackdrop.classList.contains('hidden')) {
         settings.closeSettingsModal();
         return true;
@@ -175,8 +193,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  // Carga inicial (hidrata favoritos salvos no projeto antes de listar)
+  // Carga inicial (hidrata favoritos e histórico VOD salvos no projeto antes de listar)
   await catalog.hydrateFavorites();
+  watchHistoryService.hydrate();
   const playlistsData = await catalog.fetchPlaylists();
   // No APK autônomo, abre direto nos canais verificados Online (carregamento instantâneo)
   if (

@@ -21,6 +21,10 @@ function filterItems(items, { category, typeFilter, search, verifiedMap }) {
       const v = verifiedMap.get(item.url);
       return v && v.status === 'offline';
     });
+  } else if (typeFilter === 'SUBTITLED') {
+    filtered = filtered.filter((item) => Boolean(item.isSubtitled));
+  } else if (typeFilter === 'DUBBED') {
+    filtered = filtered.filter((item) => !item.isSubtitled);
   } else if (typeFilter !== 'ALL') {
     filtered = filtered.filter((item) => item.type === typeFilter);
   }
@@ -192,6 +196,33 @@ function createApiRouter(services) {
       const body = await readJsonBody(req);
       const list = Array.isArray(body.favorites) ? body.favorites : Array.isArray(body.urls) ? body.urls : null;
       const count = list !== null ? storageService.syncFavorites(list) : storageService.favoriteUrlsSet.size;
+      return sendJson(res, 200, { count });
+    }
+
+    // 4.5. Filmes & Séries (Detalhes de Série agrupada + Histórico "Continuar Assistindo")
+    if (pathname === '/api/vod/series' && req.method === 'GET') {
+      const seriesId = parsedUrl.searchParams.get('id') || '';
+      if (!seriesId) {
+        return sendJson(res, 400, { error: 'Parâmetro id é obrigatório' });
+      }
+      const detail = await playlistService.getSeriesDetail(seriesId);
+      if (!detail) {
+        return sendJson(res, 404, { error: 'Série não encontrada' });
+      }
+      return sendJson(res, 200, { series: detail });
+    }
+    if (pathname === '/api/vod/history' && req.method === 'GET') {
+      return sendJson(res, 200, { history: storageService.getWatchHistory() });
+    }
+    if (pathname === '/api/vod/history/sync' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const list = Array.isArray(body.history) ? body.history : [];
+      const count = storageService.syncWatchHistory(list);
+      return sendJson(res, 200, { count, history: storageService.getWatchHistory() });
+    }
+    if (pathname === '/api/vod/history/remove' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const count = storageService.removeWatchHistory(body?.key);
       return sendJson(res, 200, { count });
     }
 

@@ -49,6 +49,26 @@ export const apiClient = {
       ? Promise.resolve({ count: favorites.length })
       : postJson('/api/favorites/sync', { favorites }),
 
+  getSeriesDetail: (seriesId) =>
+    platformBridge.isStandaloneMobile()
+      ? mobileLocalEngine.getSeriesDetail(seriesId)
+      : requestJson(`/api/vod/series?id=${encodeURIComponent(seriesId)}`),
+
+  getWatchHistory: () =>
+    platformBridge.isStandaloneMobile()
+      ? Promise.resolve({ history: [] })
+      : requestJson('/api/vod/history'),
+
+  syncWatchHistory: (history) =>
+    platformBridge.isStandaloneMobile()
+      ? Promise.resolve({ count: history.length })
+      : postJson('/api/vod/history/sync', { history }),
+
+  removeWatchHistory: (key) =>
+    platformBridge.isStandaloneMobile()
+      ? Promise.resolve({ ok: true })
+      : postJson('/api/vod/history/remove', { key }),
+
   getScannerStatus: () =>
     platformBridge.isStandaloneMobile() ? mobileLocalEngine.getScannerStatus() : requestJson('/api/scanner/status'),
 

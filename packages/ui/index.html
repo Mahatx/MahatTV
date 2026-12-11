@@ -107,6 +107,22 @@
           </button>
         </div>
 
+        <span class="section-label" style="margin-top: 6px;">Filmes &amp; Séries (VOD)</span>
+        <div class="vod-hub-buttons">
+          <button id="btnViewMovies" class="unified-btn vod-hub-btn">
+            <span class="btn-left">
+              <span class="round-icon icon-rose">🎬</span>
+              <span>Filmes</span>
+            </span>
+          </button>
+          <button id="btnViewSeries" class="unified-btn vod-hub-btn">
+            <span class="btn-left">
+              <span class="round-icon icon-amber">🍿</span>
+              <span>Séries</span>
+            </span>
+          </button>
+        </div>
+
         <div class="sidebar-tools-collapsible complete-only">
           <button id="sidebarToolsToggleBtn" type="button" class="sidebar-collapse-toggle" aria-expanded="true">
             <span>🛠️ Ferramentas &amp; Arquivos (.m3u8)</span>
@@ -235,57 +251,87 @@
               <p id="playerStatusText">Conectando ao stream ao vivo...</p>
             </div>
 
-            <!-- Barra de Controles Customizada em Vidro (Sem contador de tempo no Ao Vivo) -->
+            <!-- Feedback Visual de Duplo Toque ±10s (VOD) -->
+            <div id="vodSeekFeedback" class="vod-seek-feedback hidden"></div>
+
+            <!-- Cartão Flutuante "Próximo Episódio" (Séries VOD) -->
+            <div id="vodNextEpBanner" class="vod-next-ep-banner hidden">
+              <span id="vodNextEpLabel" class="vod-next-ep-label">Próximo episódio em 8s</span>
+              <div id="vodNextEpTitle" class="vod-next-ep-title">S01E02</div>
+              <div class="vod-next-ep-actions">
+                <button id="vodNextEpPlayNowBtn" type="button" class="btn-glass-primary" style="flex:1; padding:8px 12px;">▶ Assistir Agora</button>
+                <button id="vodNextEpCancelBtn" type="button" class="btn-glass-secondary" style="padding:8px 12px;">✕</button>
+              </div>
+            </div>
+
+            <!-- Barra de Controles Customizada em Vidro (Ao Vivo + Cinema VOD) -->
             <div id="customControls" class="custom-video-controls">
-              <div class="controls-left">
-                <button id="ctrlPlayPauseBtn" class="ctrl-icon-btn" title="Reproduzir / Pausar">
-                  <svg id="iconPlay" class="hidden" viewBox="0 0 24 24" fill="currentColor">
-                    <polygon points="6 4 20 12 6 20 6 4"></polygon>
-                  </svg>
-                  <svg id="iconPause" viewBox="0 0 24 24" fill="currentColor">
-                    <rect x="6" y="4" width="4" height="16" rx="1.5"></rect>
-                    <rect x="14" y="4" width="4" height="16" rx="1.5"></rect>
-                  </svg>
-                </button>
-
-                <div class="volume-group">
-                  <button id="ctrlMuteBtn" class="ctrl-icon-btn" title="Silenciar / Ativar Som">
-                    <svg id="iconVolOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-                      <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-                    </svg>
-                    <svg id="iconVolOff" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                      <line x1="23" y1="9" x2="17" y2="15"></line>
-                      <line x1="17" y1="9" x2="23" y2="15"></line>
-                    </svg>
-                  </button>
-                  <input id="ctrlVolumeSlider" type="range" min="0" max="1" step="0.05" value="1" class="volume-slider" title="Volume" />
-                </div>
-
-                <!-- Botão / Indicador AO VIVO (Substitui o tempo tradicional) -->
-                <button id="ctrlLiveEdgeBtn" class="ctrl-live-badge is-live-edge" title="Clique para pular imediatamente para o segundo mais recente da transmissão ao vivo">
-                  <span class="ctrl-live-dot"></span>
-                  <span id="ctrlLiveText">AO VIVO</span>
-                </button>
+              <!-- Timeline / Scrubber exclusiva para Filmes e Séries (VOD) -->
+              <div id="vodTimelineBar" class="vod-timeline-bar vod-controls-only">
+                <span id="vodCurrentTime" class="vod-time-label">00:00</span>
+                <input id="vodSeekSlider" type="range" min="0" max="1000" step="1" value="0" class="vod-seek-slider" title="Avançar ou voltar no vídeo" />
+                <span id="vodDuration" class="vod-time-label">00:00</span>
               </div>
 
-              <div class="controls-right">
-                <span id="ctrlChannelMiniTitle" class="ctrl-mini-title"></span>
+              <div class="controls-buttons-row">
+                <div class="controls-left">
+                  <button id="ctrlPlayPauseBtn" class="ctrl-icon-btn" title="Reproduzir / Pausar">
+                    <svg id="iconPlay" class="hidden" viewBox="0 0 24 24" fill="currentColor">
+                      <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                    </svg>
+                    <svg id="iconPause" viewBox="0 0 24 24" fill="currentColor">
+                      <rect x="6" y="4" width="4" height="16" rx="1.5"></rect>
+                      <rect x="14" y="4" width="4" height="16" rx="1.5"></rect>
+                    </svg>
+                  </button>
 
-                <button id="ctrlPipBtn" class="ctrl-icon-btn" title="Picture-in-Picture (Janela Flutuante)">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="2" y="4" width="20" height="16" rx="3"></rect>
-                    <rect x="12" y="11" width="7" height="6" rx="1.5" fill="currentColor"></rect>
-                  </svg>
-                </button>
+                  <button id="ctrlRewindBtn" class="ctrl-text-btn vod-controls-only" title="Voltar 10 segundos">↺ 10s</button>
+                  <button id="ctrlForwardBtn" class="ctrl-text-btn vod-controls-only" title="Avançar 10 segundos">10s ↻</button>
 
-                <button id="ctrlFullscreenBtn" class="ctrl-icon-btn" title="Tela Cheia">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
-                  </svg>
-                </button>
+                  <div class="volume-group">
+                    <button id="ctrlMuteBtn" class="ctrl-icon-btn" title="Silenciar / Ativar Som">
+                      <svg id="iconVolOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                      </svg>
+                      <svg id="iconVolOff" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <line x1="23" y1="9" x2="17" y2="15"></line>
+                        <line x1="17" y1="9" x2="23" y2="15"></line>
+                      </svg>
+                    </button>
+                    <input id="ctrlVolumeSlider" type="range" min="0" max="1" step="0.05" value="1" class="volume-slider" title="Volume" />
+                  </div>
+
+                  <!-- Botão / Indicador AO VIVO (Substitui o tempo no Ao Vivo) -->
+                  <button id="ctrlLiveEdgeBtn" class="ctrl-live-badge is-live-edge live-controls-only" title="Clique para pular imediatamente para o segundo mais recente da transmissão ao vivo">
+                    <span class="ctrl-live-dot"></span>
+                    <span id="ctrlLiveText">AO VIVO</span>
+                  </button>
+                </div>
+
+                <div class="controls-right">
+                  <span id="ctrlChannelMiniTitle" class="ctrl-mini-title"></span>
+
+                  <button id="ctrlSpeedBtn" class="ctrl-text-btn vod-controls-only" title="Velocidade de reprodução">1x</button>
+                  <button id="ctrlAudioTrackBtn" class="ctrl-text-btn vod-controls-only hidden" title="Alternar faixa de áudio">🔊 Áudio</button>
+                  <button id="ctrlSubTrackBtn" class="ctrl-text-btn vod-controls-only hidden" title="Alternar legenda">💬 Leg.</button>
+                  <button id="ctrlNextEpisodeBtn" class="ctrl-text-btn accent vod-controls-only hidden" title="Próximo episódio">⏭ Próx.</button>
+
+                  <button id="ctrlPipBtn" class="ctrl-icon-btn" title="Picture-in-Picture (Janela Flutuante)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="2" y="4" width="20" height="16" rx="3"></rect>
+                      <rect x="12" y="11" width="7" height="6" rx="1.5" fill="currentColor"></rect>
+                    </svg>
+                  </button>
+
+                  <button id="ctrlFullscreenBtn" class="ctrl-icon-btn" title="Tela Cheia">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+                    </svg>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -401,10 +447,11 @@
 
         <div class="filter-chips">
           <button class="chip active" data-type="ALL">✨ Todos</button>
-          <button class="chip" data-type="LIVE">📺 TV Ao Vivo</button>
-          <button class="chip" data-type="ONLINE">✅ Online</button>
-          <button class="chip complete-only" data-type="OFFLINE">❌ Offline</button>
-          <button class="chip" data-type="mp4">🎬 Filmes/Séries</button>
+          <button class="chip live-only-chip" data-type="LIVE">📺 TV Ao Vivo</button>
+          <button class="chip live-only-chip" data-type="ONLINE">✅ Online</button>
+          <button class="chip live-only-chip complete-only" data-type="OFFLINE">❌ Offline</button>
+          <button class="chip vod-only-chip" data-type="DUBBED">🇧🇷 Dublados</button>
+          <button class="chip vod-only-chip" data-type="SUBTITLED">📝 Legendados</button>
           <button class="chip" id="favFilterBtn" data-type="FAV">⭐ Favoritos (<span id="favCount">0</span>)</button>
         </div>
       </header>
@@ -523,6 +570,14 @@
           </div>
           <div id="scannerCurrentItem" class="scanner-current-item">Pronto para verificar canais ao vivo.</div>
         </div>
+      </section>
+
+      <!-- Prateleira Horizontal: Continuar Assistindo (Filmes & Séries) -->
+      <section id="continueWatchingSection" class="continue-watching-section glass-panel hidden">
+        <div class="continue-watching-head">
+          <h3>▶ Continuar Assistindo</h3>
+        </div>
+        <div id="continueWatchingTrack" class="continue-watching-track"></div>
       </section>
 
       <!-- Cabeçalho de Resultados, Alternador Grade/Guia e Paginação -->
@@ -798,23 +853,31 @@
     </div>
   </div>
 
+  <!-- Modal de Detalhes de Filmes & Séries (Temporadas e Episódios) -->
+  <div id="vodDetailBackdrop" class="vod-detail-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="vodDetailModal" class="vod-detail-modal glass-panel">
+      <button id="closeVodDetailBtn" class="icon-circle-btn vod-detail-close" title="Fechar detalhes">✕</button>
+      <div id="vodDetailBody" class="vod-detail-scroll"></div>
+    </div>
+  </div>
+
   <!-- Barra de Navegação Inferior em Vidro (Exclusiva para Mobile/Tablet) -->
   <nav class="mobile-bottom-nav glass-panel mobile-only" aria-label="Navegação Mobile">
-    <button class="mobile-nav-item" id="mobNavOnline">
-      <span class="mob-nav-icon">✅</span>
-      <span class="mob-nav-label">Online</span>
+    <button class="mobile-nav-item active" id="mobNavOnline">
+      <span class="mob-nav-icon">📺</span>
+      <span class="mob-nav-label">TV Online</span>
     </button>
-    <button class="mobile-nav-item active" id="mobNavLiveBR">
-      <span class="mob-nav-icon">🇧🇷</span>
-      <span class="mob-nav-label">Ao Vivo BR</span>
+    <button class="mobile-nav-item" id="mobNavMovies">
+      <span class="mob-nav-icon">🎬</span>
+      <span class="mob-nav-label">Filmes</span>
+    </button>
+    <button class="mobile-nav-item" id="mobNavSeries">
+      <span class="mob-nav-icon">🍿</span>
+      <span class="mob-nav-label">Séries</span>
     </button>
     <button class="mobile-nav-item" id="mobNavCategories">
       <span class="mob-nav-icon">📂</span>
-      <span class="mob-nav-label">Categorias</span>
-    </button>
-    <button class="mobile-nav-item" id="mobNavScanner">
-      <span class="mob-nav-icon">⚡</span>
-      <span class="mob-nav-label">Verificar</span>
+      <span class="mob-nav-label">Menu</span>
     </button>
     <button class="mobile-nav-item" id="mobNavFavs">
       <span class="mob-nav-icon">⭐</span>

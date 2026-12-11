@@ -43,8 +43,17 @@ export function createTvModeController({
 
   function updateTvHudForChannel(item) {
     if (!item) return;
+    const isVod = item.type === 'mp4' || item.mediaKind === 'movie' || item.mediaKind === 'episode' || item.isLive === false;
     if (els.tvHudTitle) els.tvHudTitle.textContent = item.name;
-    if (els.tvHudCategory) els.tvHudCategory.textContent = item.group || 'TV Ao Vivo';
+    if (els.tvHudCategory) els.tvHudCategory.textContent = item.group || (isVod ? 'Cinema VOD' : 'TV Ao Vivo');
+    const liveChip = document.querySelector('.tv-hud-live-chip');
+    if (liveChip) {
+      if (isVod) {
+        liveChip.innerHTML = item.mediaKind === 'episode' ? `🍿 ${item.episodeCode || 'SÉRIE'}` : '🎬 FILME';
+      } else {
+        liveChip.innerHTML = '<span class="ctrl-live-dot"></span> AO VIVO';
+      }
+    }
     if (els.tvOverlayNowPlaying) els.tvOverlayNowPlaying.textContent = `● Assistindo: ${item.name}`;
     if (els.tvHudLogoImg) {
       els.tvHudLogoImg.src = item.logo || 'logo.png';
@@ -153,6 +162,7 @@ export function createTvModeController({
       const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
       if (e.key === 'Escape') {
+        if (els.vodDetailBackdrop && !els.vodDetailBackdrop.classList.contains('hidden')) return;
         if (els.settingsModalBackdrop && !els.settingsModalBackdrop.classList.contains('hidden')) return;
         if (document.body.classList.contains('tv-overlay-open')) setTvOverlayOpen(false);
         else exitTvAndStopPlayer();

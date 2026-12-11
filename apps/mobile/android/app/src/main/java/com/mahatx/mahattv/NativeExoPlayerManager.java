@@ -22,9 +22,14 @@ import androidx.annotation.OptIn;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
+import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.TrackSelectionParameters;
+import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
@@ -71,6 +76,7 @@ public class NativeExoPlayerManager {
     private String currentOriginalUrl = "";
     private String currentHlsUrl = "";
     private boolean active = false;
+    private boolean isVodMode = false;
     private boolean usingHls = false;
     private boolean triedTsFallback = false;
     private boolean hasRenderedFrame = false;
@@ -79,6 +85,21 @@ public class NativeExoPlayerManager {
     private String bufferProfile = "stable"; // "fast" | "stable" | "max"
     private int reconnectAttempts = 0;
     private float currentVolume = 1.0f;
+    private float currentPlaybackSpeed = 1.0f;
+    private int audioTrackCycleIndex = 0;
+    private int subTrackCycleIndex = -1; // -1 = desligado
+
+    private final Runnable vodProgressTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!active || !isVodMode || exoPlayer == null) return;
+            long pos = Math.max(0L, exoPlayer.getCurrentPosition());
+            long dur = exoPlayer.getDuration();
+            if (dur == C.TIME_UNSET || dur < 0) dur = 0L;
+            emitEvent("timeupdate", pos + "|" + dur);
+            mainHandler.postDelayed(this, 1000);
+        }
+    };
 
     private final Runnable delayedBufferingOverlay = new Runnable() {
         @Override
@@ -239,13 +260,22 @@ public class NativeExoPlayerManager {
                     hasRenderedFrame = true;
                     reconnectAttempts = 0;
                     cancelWatchdog();
+                    if (isVodMode) {
+                        emitAvailableTracks();
+                        startVodProgressTicker();
+                    }
                     if (exoPlayer != null && exoPlayer.getPlayWhenReady()) {
-                        emitEvent("playing", usingHls ? "EXOPLAYER HLS" : "EXOPLAYER TS");
+                        emitEvent("playing", isVodMode ? "EXOPLAYER VOD" : (usingHls ? "EXOPLAYER HLS" : "EXOPLAYER TS"));
                     } else {
                         emitEvent("paused", "");
                     }
                 } else if (playbackState == Player.STATE_ENDED) {
                     mainHandler.removeCallbacks(delayedBufferingOverlay);
+                    if (isVodMode) {
+                        stopVodProgressTicker();
+                        emitEvent("ended", "");
+                        return;
+                    }
                     // Em canais ao vivo .ts, servidor pode encerrar a conexão após alguns segundos: reconecta suavemente
                     if (reconnectAttempts < 6 && !currentOriginalUrl.isEmpty()) {
                         reconnectAttempts++;
@@ -505,14 +535,185 @@ public class NativeExoPlayerManager {
         return label;
     }
 
+    private void startVodProgressTicker() {
+        mainHandler.removeCallbacks(vodProgressTick);
+        if (active && isVodMode) {
+            mainHandler.post(vodProgressTick);
+        }
+    }
+
+    private void stopVodProgressTicker() {
+        mainHandler.removeCallbacks(vodProgressTick);
+    }
+
+    private void emitAvailableTracks() {
+        if (exoPlayer == null) return;
+        try {
+            Tracks tracks = exoPlayer.getCurrentTracks();
+            int audioGroups = 0;
+            int subGroups = 0;
+            for (Tracks.Group g : tracks.getGroups()) {
+                if (g.getType() == C.TRACK_TYPE_AUDIO && g.isSupported()) audioGroups++;
+                else if (g.getType() == C.TRACK_TYPE_TEXT && g.isSupported()) subGroups++;
+            }
+            emitEvent("tracks", audioGroups + "|" + subGroups);
+        } catch (Exception ignored) {}
+    }
+
+    private void startVodMediaSource(String url, long startPositionMs) {
+        if (exoPlayer == null || url == null || url.isEmpty()) return;
+
+        DefaultHttpDataSource.Factory httpFactory = buildHttpFactory();
+        DefaultLoadErrorHandlingPolicy errorPolicy = new DefaultLoadErrorHandlingPolicy(5);
+        MediaItem mediaItem = MediaItem.fromUri(Uri.parse(url));
+        MediaSource source = new ProgressiveMediaSource.Factory(httpFactory)
+            .setLoadErrorHandlingPolicy(errorPolicy)
+            .createMediaSource(mediaItem);
+
+        emitEvent("mode", "CINEMA • EXOPLAYER VOD");
+        exoPlayer.stop();
+        exoPlayer.setPlaybackParameters(new PlaybackParameters(currentPlaybackSpeed));
+        exoPlayer.setMediaSource(source);
+        exoPlayer.prepare();
+        if (startPositionMs > 0) {
+            exoPlayer.seekTo(startPositionMs);
+        }
+        exoPlayer.setPlayWhenReady(true);
+    }
+
+    public void playVod(String url, long startPositionMs) {
+        mainHandler.post(() -> {
+            ensurePlayer();
+            cancelWatchdog();
+            stopVodProgressTicker();
+
+            currentOriginalUrl = url != null ? url.trim() : "";
+            currentHlsUrl = "";
+            active = true;
+            isVodMode = true;
+            usingHls = false;
+            triedTsFallback = true;
+            hasRenderedFrame = false;
+            reconnectAttempts = 0;
+            currentPlaybackSpeed = 1.0f;
+            audioTrackCycleIndex = 0;
+            subTrackCycleIndex = -1;
+
+            videoRoot.setVisibility(View.VISIBLE);
+            setWebViewTransparent(true);
+            immersiveFullscreen = true;
+            applySystemBarsState(true);
+
+            emitEvent("buffering", "Carregando vídeo...");
+            startVodMediaSource(currentOriginalUrl, Math.max(0L, startPositionMs));
+            scheduleWatchdog(20000);
+        });
+    }
+
+    public void seekToMs(long positionMs) {
+        mainHandler.post(() -> {
+            if (exoPlayer == null || !active) return;
+            long dur = exoPlayer.getDuration();
+            long clamped = Math.max(0L, positionMs);
+            if (dur != C.TIME_UNSET && dur > 0) {
+                clamped = Math.min(dur - 500L, clamped);
+            }
+            exoPlayer.seekTo(Math.max(0L, clamped));
+        });
+    }
+
+    public void seekRelativeMs(long deltaMs) {
+        mainHandler.post(() -> {
+            if (exoPlayer == null || !active) return;
+            long cur = Math.max(0L, exoPlayer.getCurrentPosition());
+            seekToMs(cur + deltaMs);
+        });
+    }
+
+    public void setPlaybackSpeed(float speed) {
+        mainHandler.post(() -> {
+            currentPlaybackSpeed = Math.max(0.5f, Math.min(2.5f, speed));
+            if (exoPlayer != null) {
+                exoPlayer.setPlaybackParameters(new PlaybackParameters(currentPlaybackSpeed));
+            }
+        });
+    }
+
+    public String cycleAudioTrack() {
+        if (exoPlayer == null || !active) return "Padrão";
+        final String[] result = new String[]{"Padrão"};
+        mainHandler.post(() -> {
+            try {
+                java.util.List<Tracks.Group> audioGroups = new java.util.ArrayList<>();
+                for (Tracks.Group g : exoPlayer.getCurrentTracks().getGroups()) {
+                    if (g.getType() == C.TRACK_TYPE_AUDIO && g.isSupported()) audioGroups.add(g);
+                }
+                if (audioGroups.size() <= 1) return;
+                audioTrackCycleIndex = (audioTrackCycleIndex + 1) % audioGroups.size();
+                Tracks.Group chosen = audioGroups.get(audioTrackCycleIndex);
+                String lang = chosen.getTrackFormat(0).language;
+                TrackSelectionParameters params = exoPlayer.getTrackSelectionParameters()
+                    .buildUpon()
+                    .setOverrideForType(new TrackSelectionOverride(chosen.getMediaTrackGroup(), 0))
+                    .build();
+                exoPlayer.setTrackSelectionParameters(params);
+                String label = (lang != null && !lang.isEmpty()) ? lang.toUpperCase() : ("Faixa " + (audioTrackCycleIndex + 1));
+                emitEvent("track_toast", "🔊 Áudio: " + label);
+            } catch (Exception ignored) {}
+        });
+        return result[0];
+    }
+
+    public String cycleSubtitleTrack() {
+        if (exoPlayer == null || !active) return "Off";
+        mainHandler.post(() -> {
+            try {
+                java.util.List<Tracks.Group> subGroups = new java.util.ArrayList<>();
+                for (Tracks.Group g : exoPlayer.getCurrentTracks().getGroups()) {
+                    if (g.getType() == C.TRACK_TYPE_TEXT && g.isSupported()) subGroups.add(g);
+                }
+                if (subGroups.isEmpty()) return;
+                subTrackCycleIndex++;
+                if (subTrackCycleIndex >= subGroups.size()) {
+                    subTrackCycleIndex = -1;
+                    TrackSelectionParameters params = exoPlayer.getTrackSelectionParameters()
+                        .buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .build();
+                    exoPlayer.setTrackSelectionParameters(params);
+                    emitEvent("track_toast", "💬 Legendas: Desativadas");
+                } else {
+                    Tracks.Group chosen = subGroups.get(subTrackCycleIndex);
+                    String lang = chosen.getTrackFormat(0).language;
+                    TrackSelectionParameters params = exoPlayer.getTrackSelectionParameters()
+                        .buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .setOverrideForType(new TrackSelectionOverride(chosen.getMediaTrackGroup(), 0))
+                        .build();
+                    exoPlayer.setTrackSelectionParameters(params);
+                    String label = (lang != null && !lang.isEmpty()) ? lang.toUpperCase() : ("Leg. " + (subTrackCycleIndex + 1));
+                    emitEvent("track_toast", "💬 Legenda: " + label);
+                }
+            } catch (Exception ignored) {}
+        });
+        return "";
+    }
+
     public void play(String originalUrl, String hlsCandidateUrl, boolean preferHls) {
         mainHandler.post(() -> {
             ensurePlayer();
             cancelWatchdog();
+            stopVodProgressTicker();
 
             currentOriginalUrl = originalUrl != null ? originalUrl.trim() : "";
             currentHlsUrl = hlsCandidateUrl != null ? hlsCandidateUrl.trim() : "";
             active = true;
+            isVodMode = false;
+            currentPlaybackSpeed = 1.0f;
+            if (exoPlayer != null) {
+                exoPlayer.setPlaybackParameters(new PlaybackParameters(1.0f));
+            }
             hasRenderedFrame = false;
             reconnectAttempts = 0;
 
@@ -535,9 +736,11 @@ public class NativeExoPlayerManager {
     public void stop() {
         mainHandler.post(() -> {
             active = false;
+            isVodMode = false;
             hasRenderedFrame = false;
             immersiveFullscreen = false;
             cancelWatchdog();
+            stopVodProgressTicker();
             if (exoPlayer != null) {
                 exoPlayer.stop();
                 exoPlayer.clearMediaItems();

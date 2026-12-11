@@ -2,7 +2,10 @@ import Hls from 'hls.js';
 import mpegts from 'mpegts.js';
 import { apiClient } from '../../services/apiClient.js';
 import { platformBridge } from '../../services/platformBridge.js';
+import { watchHistoryService, formatDuration } from '../../services/watchHistoryService.js';
 import { escapeHtml, tryConvertXtreamToHls } from '../../utils/format.js';
+
+const SPEED_STEPS = [1, 1.25, 1.5, 2];
 
 export function createPlayerController({
   state,
@@ -22,6 +25,142 @@ export function createPlayerController({
   let nativeExoPaused = false;
   let nativeExoMuted = false;
   let nativeExoVolume = 1.0;
+
+  // Estado Cinema VOD (Filmes & Séries)
+  let currentIsVod = false;
+  let currentVodContext = null; // { seriesDetail, seasonIndex, episodeIndex }
+  let vodDurationSec = 0;
+  let vodCurrentSec = 0;
+  let vodIsSeeking = false;
+  let vodSpeedIdx = 0;
+  let lastHistorySaveAt = 0;
+  let nextEpCountdownTimer = null;
+  let seekFeedbackTimer = null;
+
+  function isVodItem(item) {
+    if (!item) return false;
+    return item.type === 'mp4' || item.mediaKind === 'movie' || item.mediaKind === 'episode' || item.isLive === false;
+  }
+
+  function getNextEpisodeTarget() {
+    if (!currentVodContext || !currentVodContext.seriesDetail) return null;
+    const seasons = currentVodContext.seriesDetail.seasons || [];
+    const sIdx = currentVodContext.seasonIndex;
+    const eIdx = currentVodContext.episodeIndex;
+    const curSeason = seasons[sIdx];
+    if (curSeason && eIdx + 1 < curSeason.episodes.length) {
+      return {
+        episode: curSeason.episodes[eIdx + 1],
+        seasonIndex: sIdx,
+        episodeIndex: eIdx + 1
+      };
+    }
+    if (sIdx + 1 < seasons.length && seasons[sIdx + 1].episodes?.length) {
+      return {
+        episode: seasons[sIdx + 1].episodes[0],
+        seasonIndex: sIdx + 1,
+        episodeIndex: 0
+      };
+    }
+    return null;
+  }
+
+  function clearNextEpisodeBanner() {
+    if (nextEpCountdownTimer) {
+      clearInterval(nextEpCountdownTimer);
+      nextEpCountdownTimer = null;
+    }
+    els.vodNextEpBanner?.classList.add('hidden');
+  }
+
+  function playNextEpisodeNow() {
+    const next = getNextEpisodeTarget();
+    clearNextEpisodeBanner();
+    if (!next) return;
+    playStream(next.episode, {
+      startTimeSec: 0,
+      vodContext: {
+        seriesDetail: currentVodContext.seriesDetail,
+        seasonIndex: next.seasonIndex,
+        episodeIndex: next.episodeIndex
+      }
+    });
+  }
+
+  function triggerNextEpisodeCountdown() {
+    const next = getNextEpisodeTarget();
+    if (!next || !els.vodNextEpBanner) return;
+    clearNextEpisodeBanner();
+
+    let remaining = 8;
+    if (els.vodNextEpTitle) {
+      els.vodNextEpTitle.textContent = `${next.episode.episodeCode || ''} • ${next.episode.title || next.episode.name}`;
+    }
+    if (els.vodNextEpLabel) {
+      els.vodNextEpLabel.textContent = `Próximo episódio em ${remaining}s`;
+    }
+    els.vodNextEpBanner.classList.remove('hidden');
+
+    nextEpCountdownTimer = setInterval(() => {
+      remaining--;
+      if (remaining <= 0) {
+        playNextEpisodeNow();
+      } else if (els.vodNextEpLabel) {
+        els.vodNextEpLabel.textContent = `Próximo episódio em ${remaining}s`;
+      }
+    }, 1000);
+  }
+
+  function showSeekFeedback(text, side = 'right') {
+    const el = els.vodSeekFeedback;
+    if (!el) return;
+    clearTimeout(seekFeedbackTimer);
+    el.classList.remove('hidden', 'left', 'right');
+    el.classList.add(side);
+    el.textContent = text;
+    // Reinicia animação CSS
+    void el.offsetWidth;
+    seekFeedbackTimer = setTimeout(() => {
+      el.classList.add('hidden');
+    }, 580);
+  }
+
+  function updateVodTimelineUI(curSec, durSec) {
+    vodCurrentSec = Math.max(0, Number(curSec) || 0);
+    vodDurationSec = Math.max(0, Number(durSec) || 0);
+    if (els.vodCurrentTime) els.vodCurrentTime.textContent = formatDuration(vodCurrentSec);
+    if (els.vodDuration) els.vodDuration.textContent = durSec > 0 ? formatDuration(vodDurationSec) : '--:--';
+    if (els.vodSeekSlider && !vodIsSeeking && vodDurationSec > 0) {
+      els.vodSeekSlider.value = String(Math.min(1000, Math.round((vodCurrentSec / vodDurationSec) * 1000)));
+    }
+  }
+
+  function saveCurrentVodProgress(force = false) {
+    if (!currentIsVod || !state.currentStream) return;
+    const now = Date.now();
+    if (!force && now - lastHistorySaveAt < 4500) return;
+    const cur = nativeExoActive ? vodCurrentSec : els.videoPlayer?.currentTime || 0;
+    const dur = nativeExoActive ? vodDurationSec : els.videoPlayer?.duration || 0;
+    if (cur < 5 && !force) return;
+    lastHistorySaveAt = now;
+    watchHistoryService.recordProgress(state.currentStream, cur, isFinite(dur) ? dur : 0);
+  }
+
+  function seekVodRelative(deltaSec) {
+    if (!currentIsVod) return;
+    if (nativeExoActive) {
+      window.MahatNative?.seekRelativeMs?.(Math.round(deltaSec * 1000));
+      updateVodTimelineUI(Math.max(0, vodCurrentSec + deltaSec), vodDurationSec);
+    } else if (els.videoPlayer) {
+      const dur = isFinite(els.videoPlayer.duration) ? els.videoPlayer.duration : vodDurationSec;
+      const next = Math.max(0, Math.min(dur > 0 ? dur - 1 : Infinity, (els.videoPlayer.currentTime || 0) + deltaSec));
+      els.videoPlayer.currentTime = next;
+      updateVodTimelineUI(next, dur);
+    }
+    showSeekFeedback(deltaSec > 0 ? `+${deltaSec}s ↻` : `↺ ${deltaSec}s`, deltaSec > 0 ? 'right' : 'left');
+    saveCurrentVodProgress(true);
+    wakeControls(3200);
+  }
 
   function updateLiveBadgeUI(isAtLiveEdge, customText) {
     if (!els.ctrlLiveEdgeBtn || !els.ctrlLiveText) return;
@@ -103,6 +242,8 @@ export function createPlayerController({
   }
 
   function stopPlayer() {
+    saveCurrentVodProgress(true);
+    clearNextEpisodeBanner();
     if (autoReconnectTimer) {
       clearTimeout(autoReconnectTimer);
       autoReconnectTimer = null;
@@ -115,6 +256,16 @@ export function createPlayerController({
       clearInterval(liveEdgeWatchdogTimer);
       liveEdgeWatchdogTimer = null;
     }
+    currentIsVod = false;
+    currentVodContext = null;
+    vodDurationSec = 0;
+    vodCurrentSec = 0;
+    vodSpeedIdx = 0;
+    els.videoWrapper?.classList.remove('is-vod');
+    if (els.ctrlSpeedBtn) els.ctrlSpeedBtn.textContent = '1x';
+    els.ctrlNextEpisodeBtn?.classList.add('hidden');
+    els.ctrlAudioTrackBtn?.classList.add('hidden');
+    els.ctrlSubTrackBtn?.classList.add('hidden');
     if (nativeExoActive) {
       nativeExoActive = false;
       nativeExoPaused = false;
@@ -162,16 +313,29 @@ export function createPlayerController({
       forceContinuousTs = false,
       forceNativeVideo = false,
       nativeFallbackUrl = null,
-      tsAttempt = 0
+      tsAttempt = 0,
+      startTimeSec = 0,
+      vodContext = null
     } = options;
-    state.currentStream = item;
     stopPlayer();
+    state.currentStream = item;
+    currentIsVod = isVodItem(item);
+    currentVodContext = vodContext;
+    lastHistorySaveAt = 0;
+
+    els.videoWrapper?.classList.toggle('is-vod', currentIsVod);
+    if (currentIsVod) {
+      updateVodTimelineUI(startTimeSec || 0, 0);
+      els.ctrlNextEpisodeBtn?.classList.toggle('hidden', !getNextEpisodeTarget());
+    }
 
     els.playerSection.classList.remove('hidden');
     els.playerErrorBox.classList.add('hidden');
     if (els.tvErrorToast) els.tvErrorToast.classList.add('hidden');
     els.playerOverlay.classList.remove('hidden');
-    els.playerStatusText.textContent = forceNativeVideo
+    els.playerStatusText.textContent = currentIsVod
+      ? `Carregando ${item.name}...`
+      : forceNativeVideo
       ? `Abrindo ${item.name} no decodificador nativo...`
       : `Sincronizando ${item.name} ao vivo...`;
 
@@ -183,7 +347,12 @@ export function createPlayerController({
     updateLiveBadgeUI(true, 'AO VIVO');
 
     onChannelStarted(item);
-    onLoadChannelEpg(item);
+    if (!currentIsVod) {
+      onLoadChannelEpg(item);
+    } else if (els.playerEpgBox) {
+      els.playerEpgBox.classList.add('hidden');
+      els.tvHudEpgWrap?.classList.add('hidden');
+    }
 
     const hasNativeProxy = Boolean(platformBridge.getLocalStreamProxyBaseUrl());
     const useProxy = els.useProxyToggle.checked && (!platformBridge.isStandaloneMobile() || hasNativeProxy);
@@ -204,7 +373,9 @@ export function createPlayerController({
       updateLiveBadgeUI(true, 'AO VIVO');
       if (!markedOnline) {
         markedOnline = true;
-        reportStreamStatusFromPlayer(item, 'online');
+        if (!currentIsVod) {
+          reportStreamStatusFromPlayer(item, 'online');
+        }
       }
     };
 
@@ -246,6 +417,31 @@ export function createPlayerController({
           els.nowPlayingBadge.textContent = detail;
           return;
         }
+        if (type === 'timeupdate' && detail) {
+          const [posMsStr, durMsStr] = String(detail).split('|');
+          const posSec = (parseInt(posMsStr, 10) || 0) / 1000;
+          const durSec = (parseInt(durMsStr, 10) || 0) / 1000;
+          updateVodTimelineUI(posSec, durSec);
+          saveCurrentVodProgress(false);
+          return;
+        }
+        if (type === 'tracks' && detail) {
+          const [audioCountStr, subCountStr] = String(detail).split('|');
+          const audioCount = parseInt(audioCountStr, 10) || 0;
+          const subCount = parseInt(subCountStr, 10) || 0;
+          els.ctrlAudioTrackBtn?.classList.toggle('hidden', audioCount <= 1);
+          els.ctrlSubTrackBtn?.classList.toggle('hidden', subCount < 1);
+          return;
+        }
+        if (type === 'track_toast' && detail) {
+          showSeekFeedback(detail, 'right');
+          return;
+        }
+        if (type === 'ended' && currentIsVod) {
+          saveCurrentVodProgress(true);
+          triggerNextEpisodeCountdown();
+          return;
+        }
         if (type === 'buffering') {
           els.playerStatusText.textContent = detail || `Conectando ${item.name}...`;
           els.playerOverlay.classList.remove('hidden');
@@ -263,25 +459,34 @@ export function createPlayerController({
           nativeExoPaused = true;
           els.iconPlay.classList.remove('hidden');
           els.iconPause.classList.add('hidden');
-          updateLiveBadgeUI(false, 'PAUSADO • VOLTAR AO VIVO');
+          if (!currentIsVod) updateLiveBadgeUI(false, 'PAUSADO • VOLTAR AO VIVO');
           els.videoWrapper.classList.remove('controls-idle');
+          saveCurrentVodProgress(true);
           return;
         }
         if (type === 'error') {
-          showError(detail || 'Não foi possível reproduzir este canal no momento.');
+          showError(detail || 'Não foi possível reproduzir este conteúdo no momento.');
         }
       };
+
+      window.MahatNative.setBufferProfile?.(state.bufferProfile || 'stable');
+      window.MahatNative.setVolume(nativeExoMuted ? 0 : nativeExoVolume);
+      if (currentIsVod && typeof window.MahatNative.playVod === 'function') {
+        els.nowPlayingBadge.textContent = 'CINEMA • EXOPLAYER VOD';
+        window.MahatNative.playVod(item.url, Math.round((startTimeSec || 0) * 1000));
+        return;
+      }
 
       const preferHls = item.type === 'm3u8' || Boolean(convertedHlsUrl);
       const hlsTarget = item.type === 'm3u8' ? item.url : convertedHlsUrl || '';
       els.nowPlayingBadge.textContent = preferHls ? 'AO VIVO • EXOPLAYER HLS' : 'AO VIVO • EXOPLAYER TS';
-      window.MahatNative.setBufferProfile?.(state.bufferProfile || 'stable');
-      window.MahatNative.setVolume(nativeExoMuted ? 0 : nativeExoVolume);
       window.MahatNative.playStream(item.url, hlsTarget, preferHls);
       return;
     }
 
-    startLiveEdgeWatchdog();
+    if (!currentIsVod) {
+      startLiveEdgeWatchdog();
+    }
 
     // Caminho Nativo HTML5/Hardware (Android MediaPlayer/ExoPlayer — decodifica H.265/HEVC e MP2/AC-3)
     if (forceNativeVideo) {
@@ -547,9 +752,17 @@ export function createPlayerController({
       return;
     }
 
-    els.nowPlayingBadge.textContent = 'VOD • MP4';
+    els.nowPlayingBadge.textContent = item.mediaKind === 'episode' ? `🍿 ${item.episodeCode || 'SÉRIE'}` : '🎬 FILME • VOD';
     const mp4Url = useProxy ? apiClient.buildProxyUrl(item.url) : item.url;
     els.videoPlayer.src = mp4Url;
+    els.videoPlayer.onloadedmetadata = () => {
+      if (state.currentStream && state.currentStream.url === item.url) {
+        if (startTimeSec > 0 && isFinite(els.videoPlayer.duration) && startTimeSec < els.videoPlayer.duration - 15) {
+          els.videoPlayer.currentTime = startTimeSec;
+        }
+        updateVodTimelineUI(els.videoPlayer.currentTime || 0, els.videoPlayer.duration || 0);
+      }
+    };
     els.videoPlayer.onerror = () => {
       showError('O arquivo de vídeo (.mp4) não pôde ser carregado ou está offline no servidor de origem.');
     };
@@ -670,14 +883,120 @@ export function createPlayerController({
     video.addEventListener('play', () => {
       els.iconPlay.classList.add('hidden');
       els.iconPause.classList.remove('hidden');
-      updateLiveBadgeUI(true);
+      if (!currentIsVod) updateLiveBadgeUI(true);
     });
     video.addEventListener('pause', () => {
       els.iconPlay.classList.remove('hidden');
       els.iconPause.classList.add('hidden');
-      updateLiveBadgeUI(false, 'PAUSADO • VOLTAR AO VIVO');
+      if (!currentIsVod) updateLiveBadgeUI(false, 'PAUSADO • VOLTAR AO VIVO');
       els.videoWrapper.classList.remove('controls-idle');
+      saveCurrentVodProgress(true);
     });
+    video.addEventListener('timeupdate', () => {
+      if (!currentIsVod || nativeExoActive) return;
+      updateVodTimelineUI(video.currentTime || 0, isFinite(video.duration) ? video.duration : 0);
+      saveCurrentVodProgress(false);
+    });
+    video.addEventListener('ended', () => {
+      if (!currentIsVod || nativeExoActive) return;
+      saveCurrentVodProgress(true);
+      triggerNextEpisodeCountdown();
+    });
+
+    // Controles Cinema VOD: Scrubber, ±10s, Velocidade, Próximo Episódio e Faixas
+    if (els.vodSeekSlider) {
+      els.vodSeekSlider.addEventListener('input', (e) => {
+        vodIsSeeking = true;
+        const ratio = (parseFloat(e.target.value) || 0) / 1000;
+        const previewSec = vodDurationSec * ratio;
+        if (els.vodCurrentTime) els.vodCurrentTime.textContent = formatDuration(previewSec);
+      });
+      els.vodSeekSlider.addEventListener('change', (e) => {
+        const ratio = (parseFloat(e.target.value) || 0) / 1000;
+        const targetSec = vodDurationSec * ratio;
+        vodIsSeeking = false;
+        if (nativeExoActive) {
+          window.MahatNative?.seekToMs?.(Math.round(targetSec * 1000));
+          updateVodTimelineUI(targetSec, vodDurationSec);
+        } else if (isFinite(video.duration) && video.duration > 0) {
+          video.currentTime = targetSec;
+          updateVodTimelineUI(targetSec, video.duration);
+        }
+        saveCurrentVodProgress(true);
+        wakeControls(3200);
+      });
+    }
+
+    els.ctrlRewindBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      seekVodRelative(-10);
+    });
+    els.ctrlForwardBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      seekVodRelative(10);
+    });
+    els.ctrlSpeedBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      vodSpeedIdx = (vodSpeedIdx + 1) % SPEED_STEPS.length;
+      const spd = SPEED_STEPS[vodSpeedIdx];
+      els.ctrlSpeedBtn.textContent = `${spd}x`;
+      if (nativeExoActive) {
+        window.MahatNative?.setPlaybackSpeed?.(spd);
+      } else {
+        video.playbackRate = spd;
+      }
+      wakeControls(2800);
+    });
+    els.ctrlAudioTrackBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      window.MahatNative?.cycleAudioTrack?.();
+      wakeControls(2800);
+    });
+    els.ctrlSubTrackBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      window.MahatNative?.cycleSubtitleTrack?.();
+      wakeControls(2800);
+    });
+    els.ctrlNextEpisodeBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      playNextEpisodeNow();
+    });
+    els.vodNextEpPlayNowBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      playNextEpisodeNow();
+    });
+    els.vodNextEpCancelBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      clearNextEpisodeBanner();
+    });
+
+    // Duplo toque nas laterais do player para voltar/avançar 10s no celular/tablet (VOD)
+    let lastTapAt = 0;
+    let lastTapSide = null;
+    els.videoWrapper.addEventListener(
+      'touchend',
+      (e) => {
+        if (!currentIsVod) return;
+        if (e.target.closest('.custom-video-controls, .tv-top-hud, .vod-next-ep-banner')) return;
+        const touch = e.changedTouches?.[0];
+        if (!touch) return;
+        const rect = els.videoWrapper.getBoundingClientRect();
+        const relX = (touch.clientX - rect.left) / Math.max(1, rect.width);
+        if (relX > 0.34 && relX < 0.66) return;
+        const side = relX <= 0.34 ? 'left' : 'right';
+        const now = Date.now();
+        if (lastTapSide === side && now - lastTapAt < 320) {
+          e.preventDefault();
+          seekVodRelative(side === 'right' ? 10 : -10);
+          lastTapAt = 0;
+          lastTapSide = null;
+        } else {
+          lastTapAt = now;
+          lastTapSide = side;
+        }
+      },
+      { passive: false }
+    );
 
     els.ctrlMuteBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -735,6 +1054,28 @@ export function createPlayerController({
     els.videoWrapper.addEventListener('touchstart', () => wakeControls(), { passive: true });
     els.videoWrapper.addEventListener('mouseleave', () => {
       if (!video.paused) els.videoWrapper.classList.add('controls-idle');
+    });
+
+    // Atalhos de teclado Cinema VOD no PC (Setas ← / → para ±10s, Espaço para play/pause)
+    document.addEventListener('keydown', (e) => {
+      if (!currentIsVod || !state.currentStream) return;
+      const tag = (document.activeElement && document.activeElement.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (document.body.classList.contains('tv-overlay-open')) return;
+      if (els.vodDetailBackdrop && !els.vodDetailBackdrop.classList.contains('hidden')) return;
+      if (els.settingsModalBackdrop && !els.settingsModalBackdrop.classList.contains('hidden')) return;
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekVodRelative(10);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekVodRelative(-10);
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        togglePlay();
+        wakeControls(2600);
+      }
     });
   }
 

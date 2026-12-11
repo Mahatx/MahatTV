@@ -12,6 +12,12 @@ const {
 } = require('./epg/channelMatcher');
 const { rankStreamVariant, buildGuideResponseForItems } = require('./epg/guideBuilder');
 const { tryConvertXtreamToHls } = require('./streams/xtreamResolver');
+const {
+  normalizeVodGroup,
+  parseEpisodeInfo,
+  extractVodMeta,
+  buildVodCatalogFromItems
+} = require('./vod/vodIndexer');
 
 module.exports = {
   detectStreamType,
@@ -33,5 +39,9 @@ module.exports = {
   resolveEpgChannelId,
   rankStreamVariant,
   buildGuideResponseForItems,
-  tryConvertXtreamToHls
+  tryConvertXtreamToHls,
+  normalizeVodGroup,
+  parseEpisodeInfo,
+  extractVodMeta,
+  buildVodCatalogFromItems
 };

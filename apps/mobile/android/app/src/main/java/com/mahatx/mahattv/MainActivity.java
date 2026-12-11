@@ -102,6 +102,48 @@ public class MainActivity extends BridgeActivity {
                         nativePlayer.setBufferProfile(profile);
                     }
                 }
+
+                @JavascriptInterface
+                public void playVod(String url, long startPositionMs) {
+                    if (nativePlayer != null) {
+                        nativePlayer.playVod(url, startPositionMs);
+                    }
+                }
+
+                @JavascriptInterface
+                public void seekToMs(long positionMs) {
+                    if (nativePlayer != null) {
+                        nativePlayer.seekToMs(positionMs);
+                    }
+                }
+
+                @JavascriptInterface
+                public void seekRelativeMs(long deltaMs) {
+                    if (nativePlayer != null) {
+                        nativePlayer.seekRelativeMs(deltaMs);
+                    }
+                }
+
+                @JavascriptInterface
+                public void setPlaybackSpeed(float speed) {
+                    if (nativePlayer != null) {
+                        nativePlayer.setPlaybackSpeed(speed);
+                    }
+                }
+
+                @JavascriptInterface
+                public void cycleAudioTrack() {
+                    if (nativePlayer != null) {
+                        nativePlayer.cycleAudioTrack();
+                    }
+                }
+
+                @JavascriptInterface
+                public void cycleSubtitleTrack() {
+                    if (nativePlayer != null) {
+                        nativePlayer.cycleSubtitleTrack();
+                    }
+                }
             }, "MahatNative");
         }
     }

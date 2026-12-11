@@ -1,10 +1,58 @@
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
-const { detectStreamType, isLiveChannel, parseExtInf, normalizeCategory } = require('../../core');
+const { detectStreamType, isLiveChannel, parseExtInf, normalizeCategory, buildVodCatalogFromItems } = require('../../core');
 
 function createPlaylistService(paths, storageService) {
   const playlistCache = new Map();
+  let vodCatalogCache = null; // { signature, catalog }
+
+  async function ensureVodCatalog() {
+    // Prioriza Filmes-Series.m3u8 (servidor rápido com HTTP 206 Range); faz fallback para CanaisBR01.m3u8 se não existir
+    const primaryName = 'Filmes-Series.m3u8';
+    const fallbackName = 'CanaisBR01.m3u8';
+    const primaryPath = path.join(paths.playlistsDir, primaryName);
+    const fallbackPath = path.join(paths.playlistsDir, fallbackName);
+
+    let chosenName = null;
+    let stat = null;
+    if (fs.existsSync(primaryPath) && fs.statSync(primaryPath).size > 1024) {
+      chosenName = primaryName;
+      stat = fs.statSync(primaryPath);
+    } else if (fs.existsSync(fallbackPath) && fs.statSync(fallbackPath).size > 1024) {
+      chosenName = fallbackName;
+      stat = fs.statSync(fallbackPath);
+    }
+
+    if (!chosenName || !stat) {
+      return {
+        movies: [],
+        movieCategories: new Map(),
+        seriesList: [],
+        seriesDetailMap: new Map(),
+        seriesCategories: new Map()
+      };
+    }
+
+    const sig = `${chosenName}:${stat.mtimeMs}:${stat.size}`;
+    if (vodCatalogCache && vodCatalogCache.signature === sig) {
+      return vodCatalogCache.catalog;
+    }
+
+    const t0 = Date.now();
+    const pl = await loadPlaylist(chosenName);
+    const catalog = buildVodCatalogFromItems(pl.items);
+    vodCatalogCache = { signature: sig, catalog };
+    console.log(
+      `[VOD] Indexado ${chosenName} em ${Date.now() - t0}ms: ${catalog.movies.length} filmes, ${catalog.seriesList.length} séries agrupadas.`
+    );
+    return catalog;
+  }
+
+  async function getSeriesDetail(seriesId) {
+    const catalog = await ensureVodCatalog();
+    return catalog.seriesDetailMap.get(seriesId) || null;
+  }
 
   function getM3u8Files() {
     if (!fs.existsSync(paths.playlistsDir)) return [];
@@ -35,6 +83,28 @@ function createPlaylistService(paths, storageService) {
 
   async function loadPlaylist(fileName) {
     const { verifiedMap } = storageService;
+
+    if (fileName === '__VOD_MOVIES__') {
+      const catalog = await ensureVodCatalog();
+      return {
+        mtimeMs: Date.now(),
+        size: 0,
+        items: catalog.movies,
+        liveCount: 0,
+        categories: catalog.movieCategories
+      };
+    }
+
+    if (fileName === '__VOD_SERIES__') {
+      const catalog = await ensureVodCatalog();
+      return {
+        mtimeMs: Date.now(),
+        size: 0,
+        items: catalog.seriesList,
+        liveCount: 0,
+        categories: catalog.seriesCategories
+      };
+    }
 
     if (fileName === '__ONLINE__' || fileName === '__OFFLINE__') {
       const targetStatus = fileName === '__ONLINE__' ? 'online' : 'offline';
@@ -202,11 +272,15 @@ function createPlaylistService(paths, storageService) {
   function invalidateCache(fileName) {
     if (fileName) playlistCache.delete(fileName);
     else playlistCache.clear();
+    if (!fileName || fileName === 'Filmes-Series.m3u8' || fileName === 'CanaisBR01.m3u8') {
+      vodCatalogCache = null;
+    }
   }
 
   return {
     getM3u8Files,
     loadPlaylist,
+    getSeriesDetail,
     invalidateCache
   };
 }

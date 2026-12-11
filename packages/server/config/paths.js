@@ -38,7 +38,8 @@ function resolvePaths(overrides = {}) {
     onlineM3u8Path: path.join(playlistsDir, 'Canais-Online.m3u8'),
     offlineM3u8Path: path.join(dataDir, 'Canais-Offline.m3u8'),
     epgCachePath: path.join(dataDir, 'epg-cache.json'),
-    favoritesJsonPath: path.join(dataDir, 'favorites.json')
+    favoritesJsonPath: path.join(dataDir, 'favorites.json'),
+    watchHistoryJsonPath: path.join(dataDir, 'watch-history.json')
   };
 }
 

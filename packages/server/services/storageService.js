@@ -5,6 +5,7 @@ function createStorageService(paths) {
   const verifiedMap = new Map();
   const favoriteUrlsSet = new Set();
   const favoriteItemsMap = new Map(); // url -> full channel item
+  const watchHistoryMap = new Map(); // key -> watch progress entry
   let saveTimer = null;
 
   function saveVerifiedToDisk() {
@@ -125,8 +126,69 @@ function createStorageService(paths) {
     return favoriteUrlsSet.size;
   }
 
+  function loadWatchHistoryFromDisk() {
+    try {
+      if (paths.watchHistoryJsonPath && fs.existsSync(paths.watchHistoryJsonPath)) {
+        const arr = JSON.parse(fs.readFileSync(paths.watchHistoryJsonPath, 'utf8'));
+        if (Array.isArray(arr)) {
+          arr.forEach((entry) => {
+            if (entry && typeof entry === 'object' && entry.key) {
+              watchHistoryMap.set(entry.key, entry);
+            }
+          });
+        }
+      }
+    } catch {
+      // Ignorar erro de leitura
+    }
+  }
+
+  function saveWatchHistoryToDisk() {
+    try {
+      if (!paths.watchHistoryJsonPath) return;
+      const sorted = Array.from(watchHistoryMap.values())
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+        .slice(0, 150);
+      fs.writeFileSync(paths.watchHistoryJsonPath, JSON.stringify(sorted, null, 2), 'utf8');
+    } catch {
+      // Ignorar erro de escrita
+    }
+  }
+
+  function getWatchHistory() {
+    return Array.from(watchHistoryMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }
+
+  function syncWatchHistory(entries = []) {
+    if (!Array.isArray(entries)) return watchHistoryMap.size;
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object' || !entry.key) continue;
+      const existing = watchHistoryMap.get(entry.key);
+      if (!existing || (entry.updatedAt || 0) >= (existing.updatedAt || 0)) {
+        const mergedEpMap = {
+          ...(existing?.episodeProgressMap || {}),
+          ...(entry.episodeProgressMap || {})
+        };
+        watchHistoryMap.set(entry.key, {
+          ...entry,
+          episodeProgressMap: mergedEpMap
+        });
+      }
+    }
+    saveWatchHistoryToDisk();
+    return watchHistoryMap.size;
+  }
+
+  function removeWatchHistory(key) {
+    if (key && watchHistoryMap.delete(key)) {
+      saveWatchHistoryToDisk();
+    }
+    return watchHistoryMap.size;
+  }
+
   loadVerifiedFromDisk();
   loadFavoritesFromDisk();
+  loadWatchHistoryFromDisk();
 
   return {
     verifiedMap,
@@ -134,7 +196,10 @@ function createStorageService(paths) {
     scheduleSaveVerified,
     saveVerifiedToDisk,
     getFavorites,
-    syncFavorites
+    syncFavorites,
+    getWatchHistory,
+    syncWatchHistory,
+    removeWatchHistory
   };
 }
 

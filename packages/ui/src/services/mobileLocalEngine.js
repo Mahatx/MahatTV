@@ -1,6 +1,7 @@
 import { CapacitorHttp } from '@capacitor/core';
 import { sortClientItems, tryConvertXtreamToHls } from '../utils/format.js';
 import { normalizeCategory } from '../utils/categoryNormalizer.js';
+import { buildVodCatalogFromItems } from '../utils/vodIndexer.js';
 import { mobilePlaylistStore } from './mobilePlaylistStore.js';
 import { mobileEpgService } from './mobileEpgService.js';
 
@@ -97,6 +98,8 @@ const cache = new Map(); // LRU de listas já parseadas em memória
 const verifiedMap = new Map(); // url -> { url, status, checkedAt, statusCode, reason, item }
 let seedLoadedPromise = null;
 let seededFavorites = [];
+let vodCatalogCache = null; // { sourceName, catalog }
+let vodCatalogPromise = null;
 
 function setParsedCache(name, parsed) {
   if (cache.has(name)) cache.delete(name);
@@ -622,7 +625,77 @@ function parseM3u8Text(text, fileName) {
   return { items, liveCount, categories };
 }
 
+async function ensureVodCatalogMobile() {
+  if (vodCatalogCache) return vodCatalogCache.catalog;
+  if (vodCatalogPromise) return vodCatalogPromise;
+
+  vodCatalogPromise = (async () => {
+    try {
+      const targetName = 'Filmes-Series.m3u8';
+      let text = await mobilePlaylistStore.getText(targetName);
+      let usedName = targetName;
+
+      if (!text) {
+        try {
+          const ghEntry = githubSyncState.files.find((f) => f.name === targetName);
+          const url = ghEntry?.downloadUrl || `${REMOTE_BASE}/${encodeURIComponent(targetName)}`;
+          const res = await downloadTextWithProgress(url, null, 90000);
+          text = res.text;
+          if (text) {
+            await mobilePlaylistStore.savePlaylist({
+              name: targetName,
+              sha: ghEntry?.remoteSha || null,
+              size: res.byteLength || text.length,
+              text
+            });
+          }
+        } catch {
+          text = '';
+        }
+      }
+
+      if (!text) {
+        const fb = await mobilePlaylistStore.getText('CanaisBR01.m3u8');
+        if (fb) {
+          text = fb;
+          usedName = 'CanaisBR01.m3u8';
+        }
+      }
+
+      if (!text) {
+        return {
+          movies: [],
+          movieCategories: new Map(),
+          seriesList: [],
+          seriesDetailMap: new Map(),
+          seriesCategories: new Map()
+        };
+      }
+
+      const parsed = parseM3u8Text(text, usedName);
+      // Libera o texto bruto e mantém apenas o catálogo VOD indexado (economiza RAM no celular)
+      const catalog = buildVodCatalogFromItems(parsed.items);
+      vodCatalogCache = { sourceName: usedName, catalog };
+      return catalog;
+    } finally {
+      vodCatalogPromise = null;
+    }
+  })();
+
+  return vodCatalogPromise;
+}
+
 async function ensurePlaylistLoaded(fileName) {
+  if (fileName === '__VOD_MOVIES__') {
+    const catalog = await ensureVodCatalogMobile();
+    return { items: catalog.movies, liveCount: 0, categories: catalog.movieCategories };
+  }
+
+  if (fileName === '__VOD_SERIES__') {
+    const catalog = await ensureVodCatalogMobile();
+    return { items: catalog.seriesList, liveCount: 0, categories: catalog.seriesCategories };
+  }
+
   if (fileName === '__ONLINE__' || fileName === '__OFFLINE__') {
     const targetStatus = fileName === '__ONLINE__' ? 'online' : 'offline';
     const items = [];
@@ -774,6 +847,11 @@ async function checkSingleStreamMobile(streamUrl) {
 }
 
 export const mobileLocalEngine = {
+  async getSeriesDetail(seriesId) {
+    const catalog = await ensureVodCatalogMobile();
+    return { series: catalog.seriesDetailMap.get(seriesId) || null };
+  },
+
   async getFavorites() {
     await ensureSeedLoaded();
     return { favorites: seededFavorites };
@@ -855,6 +933,10 @@ export const mobileLocalEngine = {
       list = list.filter((it) => it.status === 'online');
     } else if (typeFilter === 'OFFLINE') {
       list = list.filter((it) => it.status === 'offline');
+    } else if (typeFilter === 'SUBTITLED') {
+      list = list.filter((it) => Boolean(it.isSubtitled));
+    } else if (typeFilter === 'DUBBED') {
+      list = list.filter((it) => !it.isSubtitled);
     } else if (typeFilter !== 'ALL') {
       list = list.filter((it) => it.type === typeFilter);
     }
@@ -880,6 +962,7 @@ export const mobileLocalEngine = {
     const start = (page - 1) * limit;
     const nowMs = Date.now();
     const pageItems = list.slice(start, start + limit).map((it) => {
+      if (!it.isLive) return it;
       const snap = mobileEpgService.getChannelProgramSnapshot(it, nowMs);
       if (snap && snap.current) {
         return {
