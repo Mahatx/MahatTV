@@ -862,23 +862,34 @@ export function createPlayerController({
       }
     });
 
+    let lastTouchEventAt = 0;
+
     els.ctrlPlayPauseBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       togglePlay();
+      wakeControls(4000);
     });
-    video.addEventListener('click', () => {
-      if (nativeExoActive) {
+    els.videoWrapper.addEventListener('click', (e) => {
+      if (e.target.closest('.custom-video-controls, .tv-top-hud, .vod-next-ep-banner, .tv-error-toast')) {
+        return;
+      }
+      const isTouchTap = Date.now() - lastTouchEventAt < 800;
+      if (nativeExoActive || isTouchTap) {
         if (els.videoWrapper.classList.contains('controls-idle')) {
-          wakeControls(4000);
+          wakeControls(4500);
         } else {
+          clearTimeout(controlsIdleTimer);
           els.videoWrapper.classList.add('controls-idle');
         }
         return;
       }
-      wakeControls();
+      wakeControls(3200);
       togglePlay();
     });
-    video.addEventListener('dblclick', () => toggleFullscreen());
+    video.addEventListener('dblclick', () => {
+      if (Date.now() - lastTouchEventAt < 800) return;
+      toggleFullscreen();
+    });
 
     video.addEventListener('play', () => {
       els.iconPlay.classList.add('hidden');
@@ -1050,10 +1061,25 @@ export function createPlayerController({
       toggleFullscreen();
     });
 
-    els.videoWrapper.addEventListener('mousemove', () => wakeControls());
-    els.videoWrapper.addEventListener('touchstart', () => wakeControls(), { passive: true });
+    // Interagir dentro das barras de controle renova o tempo visível sem disputar com o toque de abrir/fechar
+    els.videoWrapper.addEventListener(
+      'touchstart',
+      (e) => {
+        lastTouchEventAt = Date.now();
+        if (e.target.closest('.custom-video-controls, .tv-top-hud, .vod-next-ep-banner')) {
+          wakeControls(4500);
+        }
+      },
+      { passive: true }
+    );
+    els.videoWrapper.addEventListener('mousemove', () => {
+      if (Date.now() - lastTouchEventAt < 800) return;
+      wakeControls(3200);
+    });
     els.videoWrapper.addEventListener('mouseleave', () => {
-      if (!video.paused) els.videoWrapper.classList.add('controls-idle');
+      if (Date.now() - lastTouchEventAt < 800) return;
+      const isPaused = nativeExoActive ? nativeExoPaused : video.paused;
+      if (!isPaused) els.videoWrapper.classList.add('controls-idle');
     });
 
     // Atalhos de teclado Cinema VOD no PC (Setas ← / → para ±10s, Espaço para play/pause)
