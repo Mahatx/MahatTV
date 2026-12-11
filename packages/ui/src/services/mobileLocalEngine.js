@@ -913,46 +913,53 @@ export const mobileLocalEngine = {
   async getItems(params) {
     await ensureSeedLoaded();
     const data = await ensurePlaylistLoaded(params.playlist || '__ONLINE__');
-    let list = data.items.map((it) => {
-      const v = verifiedMap.get(it.url);
-      return {
-        ...it,
-        status: v ? v.status : it.status || null,
-        reason: v ? v.reason : null
-      };
-    });
-
-    if (params.category && params.category !== 'ALL') {
-      list = list.filter((it) => it.group === params.category);
-    }
-
+    const sourceItems = data.items || [];
+    const category = params.category && params.category !== 'ALL' ? params.category : null;
     const typeFilter = params.type || 'ALL';
-    if (typeFilter === 'LIVE') {
-      list = list.filter((it) => it.isLive);
-    } else if (typeFilter === 'ONLINE') {
-      list = list.filter((it) => it.status === 'online');
-    } else if (typeFilter === 'OFFLINE') {
-      list = list.filter((it) => it.status === 'offline');
-    } else if (typeFilter === 'SUBTITLED') {
-      list = list.filter((it) => Boolean(it.isSubtitled));
-    } else if (typeFilter === 'DUBBED') {
-      list = list.filter((it) => !it.isSubtitled);
-    } else if (typeFilter !== 'ALL') {
-      list = list.filter((it) => it.type === typeFilter);
+    const q = params.search ? params.search.toLowerCase() : '';
+    const sortBy = params.sort || 'default';
+
+    // Filtra direto sem clonar 30.000+ objetos antes da paginação (elimina travamentos de GC no tablet/celular)
+    const filtered = [];
+    for (let i = 0; i < sourceItems.length; i++) {
+      const it = sourceItems[i];
+      if (category && it.group !== category) continue;
+
+      if (typeFilter === 'LIVE') {
+        if (!it.isLive) continue;
+      } else if (typeFilter === 'ONLINE') {
+        const st = verifiedMap.get(it.url)?.status || it.status;
+        if (st !== 'online') continue;
+      } else if (typeFilter === 'OFFLINE') {
+        const st = verifiedMap.get(it.url)?.status || it.status;
+        if (st !== 'offline') continue;
+      } else if (typeFilter === 'SUBTITLED') {
+        if (!it.isSubtitled) continue;
+      } else if (typeFilter === 'DUBBED') {
+        if (it.isSubtitled) continue;
+      } else if (typeFilter !== 'ALL') {
+        if (it.type !== typeFilter) continue;
+      }
+
+      if (q) {
+        const matchName = it.name.toLowerCase().includes(q);
+        const matchGroup = !matchName && it.group.toLowerCase().includes(q);
+        const matchOrig = !matchName && !matchGroup && it.originalGroup && it.originalGroup.toLowerCase().includes(q);
+        if (!matchName && !matchGroup && !matchOrig) continue;
+      }
+
+      filtered.push(it);
     }
 
-    if (params.search) {
-      const q = params.search.toLowerCase();
-      list = list.filter(
-        (it) =>
-          it.name.toLowerCase().includes(q) ||
-          it.group.toLowerCase().includes(q) ||
-          (it.originalGroup && it.originalGroup.toLowerCase().includes(q))
-      );
-    }
-
-    if (params.sort && params.sort !== 'default') {
-      list = sortClientItems(list, params.sort);
+    let list = filtered;
+    if (sortBy !== 'default') {
+      if (sortBy === 'online_first') {
+        list = filtered.map((it) => {
+          const v = verifiedMap.get(it.url);
+          return v ? { ...it, status: v.status, reason: v.reason } : it;
+        });
+      }
+      list = sortClientItems(list, sortBy);
     }
 
     const page = Math.max(1, parseInt(params.page || '1', 10));
@@ -961,12 +968,15 @@ export const mobileLocalEngine = {
     const totalPages = Math.max(1, Math.ceil(total / limit));
     const start = (page - 1) * limit;
     const nowMs = Date.now();
+    // Enriquece apenas os ~30 itens visíveis da página atual
     const pageItems = list.slice(start, start + limit).map((it) => {
-      if (!it.isLive) return it;
-      const snap = mobileEpgService.getChannelProgramSnapshot(it, nowMs);
+      const v = it.isLive ? verifiedMap.get(it.url) : null;
+      const base = v ? { ...it, status: v.status, reason: v.reason } : it;
+      if (!base.isLive) return base;
+      const snap = mobileEpgService.getChannelProgramSnapshot(base, nowMs);
       if (snap && snap.current) {
         return {
-          ...it,
+          ...base,
           epgNow: {
             title: snap.current.title,
             start: snap.current.start,
@@ -975,7 +985,7 @@ export const mobileLocalEngine = {
           }
         };
       }
-      return it;
+      return base;
     });
 
     return {

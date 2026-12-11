@@ -19,6 +19,10 @@ import { createVodDetailController } from './features/vod/vodDetailController.js
 import { watchHistoryService } from './services/watchHistoryService.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
+  // Aplica classe nativa imediatamente antes do 1º frame (elimina lag inicial em Tablets/Celulares)
+  if (platformBridge.isMobileNative()) {
+    document.body.classList.add('platform-mobile-native');
+  }
   const els = queryDomElements();
 
   // Exibe versão e número de build sequencial na Sidebar e em Configurações

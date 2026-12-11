@@ -1,3 +1,9 @@
+const isTouchOrNativeMobile =
+  typeof window !== 'undefined' &&
+  (Boolean(window.Capacitor?.isNativePlatform?.()) ||
+    window.innerWidth <= 960 ||
+    (window.matchMedia?.('(pointer: coarse)')?.matches && window.innerWidth <= 1366));
+
 export const state = {
   playlists: [],
   currentPlaylist: '__LIVE_BR__',
@@ -6,7 +12,7 @@ export const state = {
   searchQuery: '',
   typeFilter: 'ALL',
   page: 1,
-  limit: typeof window !== 'undefined' && window.innerWidth <= 960 ? 30 : 60,
+  limit: isTouchOrNativeMobile ? 30 : 60,
   totalPages: 1,
   totalItems: 0,
   items: [],

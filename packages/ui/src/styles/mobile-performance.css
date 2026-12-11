@@ -1,0 +1,201 @@
+/* =========================================================
+   OTIMIZAÇÃO 60/120 FPS PARA ANDROID APK (TABLETS + CELULARES)
+   Importado por último em main.css para garantir precedência total.
+   Remove backdrop-filter / filter:blur / sombras pesadas em TODAS as
+   larguras de tela (inclusive Tablets em paisagem > 960px), mantendo
+   a estética Liquid Glass com gradientes translúcidos ultraleves.
+   ========================================================= */
+
+body.platform-mobile-native .ambient-orb {
+  display: none !important;
+  animation: none !important;
+}
+
+body.platform-mobile-native .ambient-bg {
+  background:
+    radial-gradient(circle at 12% 8%, rgba(59, 130, 246, 0.24) 0%, transparent 44%),
+    radial-gradient(circle at 88% 88%, rgba(139, 92, 246, 0.22) 0%, transparent 46%),
+    linear-gradient(180deg, #0b1224 0%, #060913 100%) !important;
+}
+
+/* Elimina TODOS os backdrop-filters no Android WebView (maior causa de lag em Tablets) */
+body.platform-mobile-native .glass-panel,
+body.platform-mobile-native .sidebar,
+body.platform-mobile-native .topbar,
+body.platform-mobile-native .sidebar-backdrop,
+body.platform-mobile-native .mobile-bottom-nav,
+body.platform-mobile-native .channel-card,
+body.platform-mobile-native .vod-poster-card,
+body.platform-mobile-native .card-type-badge,
+body.platform-mobile-native .card-status-pill,
+body.platform-mobile-native .check-one-btn,
+body.platform-mobile-native .fav-btn,
+body.platform-mobile-native .btn-page,
+body.platform-mobile-native .sort-select,
+body.platform-mobile-native .view-mode-switch,
+body.platform-mobile-native .epg-ruler-row,
+body.platform-mobile-native .epg-channel-cell,
+body.platform-mobile-native .custom-video-controls,
+body.platform-mobile-native .player-overlay,
+body.platform-mobile-native .tv-hud-logo,
+body.platform-mobile-native .tv-hud-epg,
+body.platform-mobile-native .tv-zap-group,
+body.platform-mobile-native .tv-hud-btn,
+body.platform-mobile-native .tv-error-toast,
+body.platform-mobile-native .tv-overlay-backdrop,
+body.platform-mobile-native .tv-overlay-header,
+body.platform-mobile-native #browseWorkspace,
+body.platform-mobile-native .settings-backdrop,
+body.platform-mobile-native .vod-detail-backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Superfícies translúcidas limpas e nítidas sem custo de Gaussian blur */
+body.platform-mobile-native .glass-panel {
+  background: rgba(13, 20, 38, 0.94);
+  box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.55), inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+}
+
+body.platform-mobile-native .topbar {
+  background: rgba(12, 19, 36, 0.96);
+  box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.5), inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+}
+
+body.platform-mobile-native .sidebar {
+  background: rgba(11, 18, 34, 0.97);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+}
+
+body.platform-mobile-native .mobile-bottom-nav {
+  background: rgba(11, 18, 34, 0.96);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+body.platform-mobile-native .custom-video-controls {
+  background: rgba(9, 14, 28, 0.88);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+body.platform-mobile-native .tv-hud-btn,
+body.platform-mobile-native .tv-zap-group,
+body.platform-mobile-native .tv-hud-logo,
+body.platform-mobile-native .tv-hud-epg {
+  background: rgba(9, 14, 28, 0.86);
+  box-shadow: none;
+}
+
+body.platform-mobile-native .tv-overlay-backdrop,
+body.platform-mobile-native .settings-backdrop,
+body.platform-mobile-native .vod-detail-backdrop {
+  background: rgba(3, 6, 15, 0.82);
+}
+
+body.platform-mobile-native .vod-hero::before {
+  display: none !important;
+}
+
+body.platform-mobile-native .vod-hero {
+  background: linear-gradient(150deg, rgba(30, 41, 59, 0.94), rgba(10, 15, 29, 0.98));
+}
+
+/* Cards ultraleves com content-visibility + isolamento de layout/paint */
+body.platform-mobile-native .channel-card {
+  background: linear-gradient(155deg, rgba(28, 39, 58, 0.9), rgba(14, 21, 38, 0.95));
+  box-shadow: none;
+  contain: layout style paint;
+  content-visibility: auto;
+  contain-intrinsic-size: 185px;
+  transition: border-color 0.12s ease;
+}
+
+body.platform-mobile-native .vod-poster-card {
+  background: rgba(14, 21, 38, 0.95);
+  box-shadow: none;
+  contain: layout style paint;
+  content-visibility: auto;
+  contain-intrinsic-size: 270px;
+  transition: border-color 0.12s ease;
+}
+
+body.platform-mobile-native .vod-poster-media img {
+  transition: none;
+}
+
+body.platform-mobile-native .cw-card {
+  box-shadow: none;
+  contain: layout style paint;
+}
+
+body.platform-mobile-native .brand-logo-img,
+body.platform-mobile-native .mobile-brand-img {
+  filter: none;
+}
+
+/* Remove repaints de :hover em telas touch (tablets e celulares) */
+body.platform-mobile-native .channel-card:hover,
+body.platform-mobile-native .vod-poster-card:hover,
+body.platform-mobile-native .cw-card:hover,
+body.platform-mobile-native .unified-btn:hover,
+body.platform-mobile-native .icon-circle-btn:hover,
+body.platform-mobile-native .tv-hud-btn:hover,
+body.platform-mobile-native .brand-icon:hover {
+  transform: none;
+}
+
+body.platform-mobile-native .vod-poster-card:hover .vod-poster-media img,
+body.platform-mobile-native .channel-card:hover .card-logo-circle {
+  transform: none;
+}
+
+/* Rolagem nativa GPU-composited sem trava de scrollbar */
+body.platform-mobile-native .main-content,
+body.platform-mobile-native .sidebar,
+body.platform-mobile-native .vod-detail-scroll,
+body.platform-mobile-native .settings-modal-body {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+body.platform-mobile-native .main-content {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+body.platform-mobile-native .main-content::-webkit-scrollbar {
+  display: none;
+}
+
+/* Reduz animações contínuas desnecessárias */
+body.platform-mobile-native .ctrl-live-dot {
+  animation: none;
+}
+
+/* Otimização também para tablets acessando via navegador mobile (pointer: coarse) */
+@media (pointer: coarse) and (hover: none) {
+  .ambient-orb {
+    display: none !important;
+  }
+
+  .glass-panel,
+  .topbar,
+  .sidebar,
+  .channel-card,
+  .card-type-badge,
+  .card-status-pill,
+  .check-one-btn,
+  .fav-btn,
+  .sort-select,
+  .view-mode-switch,
+  .btn-page {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .channel-card,
+  .vod-poster-card {
+    contain: layout style paint;
+    content-visibility: auto;
+    box-shadow: none;
+  }
+}
